@@ -386,7 +386,7 @@ function NewPull({ tree, ticket, branch, base, close }: { tree: Worktree; ticket
   );
 }
 
-const builds = { passed: ["Passed", "good"], failed: ["Failed", "bad"], running: ["Running", "info"], none: ["No builds", "plain"] };
+const builds = { passed: ["Passed", "good"], failed: ["Failed", "bad"], running: ["Running", "busy"], none: ["No builds", "plain"] };
 
 function PullPanel({ pr }: { pr: PullRequest }) {
   const { run } = useSafa();

@@ -1,0 +1,107 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installers:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, test: true }
+          - { name: Windows, os: windows-latest, target: x86_64-pc-windows-msvc, test: true }
+          - { name: macOS (Apple silicon), os: macos-latest, target: aarch64-apple-darwin, test: true }
+          - { name: macOS (Intel), os: macos-latest, target: x86_64-apple-darwin, test: false }
+    env:
+      SAFA_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-go@v7
+        with: { go-version: stable, cache: false }
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, key: "${{ matrix.target }}" }
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev patchelf
+      - run: npm ci
+      - run: npm run service
+      - run: npm run build
+      - name: Test the service
+        if: matrix.test
+        working-directory: service
+        run: go vet ./... && go test ./...
+      - name: Test the screens
+        if: matrix.test
+        run: npm test
+      - name: Test the window
+        if: matrix.test
+        run: cargo test --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }}
+      - name: Build the installers
+        run: npm run tauri -- build --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: safa-${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+            src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+
+  whole-app:
+    name: Whole app on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-go@v7
+        with: { go-version: stable, cache: false }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev webkit2gtk-driver gnome-keyring dbus-x11 xvfb
+      - run: command -v tauri-driver || cargo install tauri-driver --locked
+      - run: npm ci
+      - run: npm run service
+      - run: npm run tauri -- build --debug --no-bundle
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: screenshots, path: e2e/shots, if-no-files-found: ignore }
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [installers, whole-app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { pattern: "safa-*", merge-multiple: true, path: files }
+      - run: find files -type f -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" --draft --title "Safa $GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

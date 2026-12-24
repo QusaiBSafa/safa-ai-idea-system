@@ -31,7 +31,7 @@ export function listenForExits() {
   return listen<{ id: number; code: number }>("term-exit", ({ payload }) => {
     const s = sessions.find((x) => x.id === payload.id);
     if (!s) return;
-    s.term.write(`\r\n\x1b[90mThis terminal has ended${payload.code ? ` (code ${payload.code})` : ""}.\x1b[0m\r\n`);
+    s.term.write(`\r\n\x1b[37mThis terminal has ended${payload.code ? ` (code ${payload.code})` : ""}.\x1b[0m\r\n`);
     s.term.options.disableStdin = true;
     change(sessions.map((x) => (x === s ? { ...s, closed: true } : x)));
   });

@@ -53,6 +53,10 @@ svg { flex: none; }
 input, select, textarea { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid #8c9ca4; border-radius: 6px; background: #fff; }
 textarea { display: block; line-height: 1.5; resize: vertical; }
 label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; min-width: 0; }
+select {
+  appearance: none; padding-right: 32px; text-overflow: ellipsis;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%2335444e' stroke-width='1.8'%3E%3Cpath d='m1 1.5 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center;
+}
 label input, label select, label textarea { font-size: 14px; font-weight: 400; }
 .tick { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 400; }
 .tick input { width: 18px; min-height: 18px; accent-color: var(--blue); }
@@ -62,7 +66,7 @@ label input, label select, label textarea { font-size: 14px; font-weight: 400; }
 .chip.wait { background: var(--wait); color: var(--wait-ink); }
 .chip.good { background: var(--good); color: var(--good-ink); }
 .chip.bad { background: var(--bad); color: var(--bad-ink); }
-.chip.info { background: var(--blue-soft); color: #083f78; }
+.chip.busy { background: var(--blue-soft); color: #083f78; }
 
 .choice { display: inline-flex; overflow: hidden; border: 1px solid var(--edge); border-radius: 6px; background: #fff; }
 .choice button { min-height: 38px; padding: 0 14px; border: 0; background: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
