@@ -1,0 +1,197 @@
+// Command safad is the background part of Safa. The window starts it and talks
+// to it over standard input and output, one JSON message a line. It opens no
+// network port, and it stops when the window stops.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"sync"
+	"time"
+)
+
+type request struct {
+	ID     int64           `json:"id"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
+}
+
+type response struct {
+	ID     int64  `json:"id,omitempty"`
+	Result any    `json:"result,omitempty"`
+	Error  string `json:"error,omitempty"`
+	Event  string `json:"event,omitempty"`
+	Data   any    `json:"data,omitempty"`
+}
+
+type params struct {
+	ID          string   `json:"id"`
+	Text        string   `json:"text"`
+	Until       string   `json:"until"`
+	Key         string   `json:"key"`
+	Service     string   `json:"service"`
+	Transition  string   `json:"transition"`
+	Repo        string   `json:"repo"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	Branch      string   `json:"branch"`
+	Base        string   `json:"base"`
+	Settings    Settings `json:"settings"`
+	Secret      string   `json:"secret"`
+}
+
+func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (any, error) {
+	if method == "configure" {
+		var c Config
+		if err := json.Unmarshal(raw, &c); err != nil {
+			return nil, err
+		}
+		a.configure(c)
+		return a.state(), nil
+	}
+	var p params
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, err
+		}
+	}
+	cfg := a.config()
+	switch method {
+	case "state":
+		return a.state(), nil
+	case "sync":
+		go a.sync(ctx)
+		return true, nil
+	case "test":
+		return a.test(ctx, p)
+	case "item.done":
+		return true, a.mark(p.ID, time.Time{})
+	case "item.snooze":
+		until, err := time.Parse(time.RFC3339, p.Until)
+		if err != nil {
+			return nil, err
+		}
+		return true, a.mark(p.ID, until)
+	case "item.reply":
+		return true, a.reply(ctx, p.ID, p.Text)
+	case "item.draft":
+		i, err := a.item(p.ID)
+		if err != nil {
+			return nil, err
+		}
+		dir, err := emptyDir(cfg.DataDir)
+		if err != nil {
+			return nil, err
+		}
+		return a.ask(ctx, cfg, dir, draftPrompt(i), false)
+	case "pr.create":
+		return a.openPR(ctx, p.Repo, p.Title, p.Description, p.Branch, p.Base)
+	}
+
+	j, err := newJira(cfg.Settings.Jira, cfg.Secrets.Jira)
+	if err != nil {
+		return nil, err
+	}
+	switch method {
+	case "ticket.get":
+		if _, err := j.whoami(ctx); err != nil {
+			return nil, err
+		}
+		return j.detail(ctx, p.Key)
+	case "ticket.comment":
+		return true, j.comment(ctx, p.Key, p.Text)
+	case "ticket.move":
+		return true, j.move(ctx, p.Key, p.Transition)
+	case "workflow.suggest":
+		r, err := a.repo(p.Repo)
+		if err != nil {
+			return nil, err
+		}
+		t, err := j.detail(ctx, p.Key)
+		if err != nil {
+			return nil, err
+		}
+		answer, err := a.ask(ctx, cfg, r.Path, workflowPrompt(t), true)
+		if err != nil {
+			return nil, err
+		}
+		return parseSteps(answer)
+	}
+	return nil, fmt.Errorf("unknown method %q", method)
+}
+
+// test checks a token before the window saves it.
+func (a *App) test(ctx context.Context, p params) (string, error) {
+	var who interface {
+		whoami(context.Context) (string, error)
+	}
+	var err error
+	switch p.Service {
+	case "slack":
+		who, err = newSlack(a.endpoints.Slack, p.Secret)
+	case "jira":
+		who, err = newJira(p.Settings.Jira, p.Secret)
+	case "bitbucket":
+		who, err = newBitbucket(a.endpoints.Bitbucket, p.Settings.Bitbucket.Email, p.Secret)
+	case "github":
+		who, err = newGitHub(a.endpoints.GitHub, p.Secret)
+	default:
+		err = errors.New("unknown service")
+	}
+	if err != nil {
+		return "", err
+	}
+	return who.whoami(ctx)
+}
+
+func serve(in io.Reader, out io.Writer, endpoints Endpoints) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	enc := json.NewEncoder(out)
+	send := func(r response) {
+		mu.Lock()
+		defer mu.Unlock()
+		enc.Encode(r)
+	}
+	app := newApp(func(event string, data any) { send(response{Event: event, Data: data}) })
+	app.endpoints = endpoints
+	go app.run(ctx)
+
+	lines := bufio.NewScanner(in)
+	lines.Buffer(make([]byte, 64<<10), 16<<20)
+	for lines.Scan() {
+		var r request
+		if json.Unmarshal(lines.Bytes(), &r) != nil {
+			continue
+		}
+		answer := func() {
+			result, err := app.handle(ctx, r.Method, r.Params)
+			if err != nil {
+				send(response{ID: r.ID, Error: err.Error()})
+				return
+			}
+			send(response{ID: r.ID, Result: result})
+		}
+		if r.Method == "configure" { // keep settings in order
+			answer()
+		} else {
+			go answer()
+		}
+	}
+}
+
+func main() {
+	e := defaultEndpoints
+	// For automated tests only: use stand-in servers on this computer.
+	if os.Getenv("SAFA_TEST") == "1" {
+		base := os.Getenv("SAFA_TEST_SERVER")
+		e = Endpoints{Slack: base + "/slack", Bitbucket: base + "/bitbucket", GitHub: base + "/github"}
+	}
+	serve(os.Stdin, os.Stdout, e)
+}
