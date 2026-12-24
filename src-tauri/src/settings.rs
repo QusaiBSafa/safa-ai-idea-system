@@ -1,0 +1,134 @@
+//! Settings in a plain file, tokens in the system keychain.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{collections::BTreeMap, fs, path::Path};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub ai: String,
+    pub ai_auth: String,
+    pub schedule: String,
+    pub daily_at: String,
+    pub auto_switch: bool,
+    pub jira: Site,
+    pub bitbucket: Site,
+    pub repos: Vec<Repo>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            ai: "claude".into(),
+            ai_auth: "plan".into(),
+            schedule: "hourly".into(),
+            daily_at: "09:00".into(),
+            auto_switch: true,
+            jira: Site::default(),
+            bitbucket: Site::default(),
+            repos: vec![],
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Site {
+    pub url: String,
+    pub email: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Repo {
+    pub path: String,
+    pub name: String,
+    pub base: String,
+    pub remote: String,
+}
+
+/// The services whose tokens Safa keeps.
+pub const SERVICES: [&str; 5] = ["slack", "jira", "bitbucket", "github", "ai"];
+
+fn entry(service: &str) -> Result<keyring::Entry, String> {
+    if !SERVICES.contains(&service) {
+        return Err("Unknown service.".into());
+    }
+    keyring::Entry::new("Safa", service).map_err(keychain_problem)
+}
+
+fn keychain_problem(e: keyring::Error) -> String {
+    format!("Safa could not use this computer's keychain: {e}")
+}
+
+pub fn save_secret(service: &str, secret: &str) -> Result<(), String> {
+    entry(service)?.set_password(secret).map_err(keychain_problem)
+}
+
+pub fn delete_secret(service: &str) -> Result<(), String> {
+    match entry(service)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(keychain_problem(e)),
+    }
+}
+
+/// Reads every saved token. The second part says what went wrong, if anything.
+pub fn read_secrets() -> (BTreeMap<String, String>, Option<String>) {
+    let mut found = BTreeMap::new();
+    let mut problem = None;
+    for service in SERVICES {
+        match entry(service).and_then(|e| match e.get_password() {
+            Ok(s) => Ok(Some(s)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(keychain_problem(e)),
+        }) {
+            Ok(Some(s)) => drop(found.insert(service.to_string(), s)),
+            Ok(None) => {}
+            Err(e) => problem = Some(e),
+        }
+    }
+    (found, problem)
+}
+
+pub fn load<T: Default + for<'a> Deserialize<'a>>(file: &Path) -> T {
+    fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+pub fn store<T: Serialize>(file: &Path, value: &T) -> Result<(), String> {
+    let write = || -> std::io::Result<()> {
+        if let Some(dir) = file.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let tmp = file.with_extension("tmp");
+        fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
+        fs::rename(tmp, file)
+    };
+    write().map_err(|e| format!("Safa could not save {}: {e}", file.display()))
+}
+
+/// What Safa remembers for each ticket: its workflow and its worktree.
+pub type Work = BTreeMap<String, Value>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_survive_a_restart_and_older_files_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("new/settings.json");
+        assert_eq!(load::<Settings>(&file), Settings::default());
+        let s = Settings { schedule: "daily".into(), repos: vec![Repo { path: "/a".into(), ..Default::default() }], ..Default::default() };
+        store(&file, &s).unwrap();
+        assert_eq!(load::<Settings>(&file), s);
+        fs::write(&file, r#"{"schedule":"manual"}"#).unwrap();
+        let old = load::<Settings>(&file);
+        assert_eq!((old.schedule.as_str(), old.ai.as_str(), old.auto_switch), ("manual", "claude", true));
+    }
+
+    #[test]
+    fn only_known_services_reach_the_keychain() {
+        assert!(save_secret("other", "x").is_err());
+    }
+}
