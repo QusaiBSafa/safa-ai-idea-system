@@ -165,3 +165,44 @@ mod tests {
         end.recv_timeout(Duration::from_secs(5)).unwrap();
     }
 }
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::{sync::mpsc, time::Duration};
+
+    #[test]
+    fn talks_to_the_program_and_reports_its_end() {
+        let (out_tx, out) = mpsc::channel();
+        let (end_tx, end) = mpsc::channel();
+        let t = Terminals::default();
+        let launch = Launch { program: "cmd.exe".into(), args: vec!["/D".into(), "/Q".into(), "/K".into(), "cd".into()] };
+        let dir = std::env::temp_dir();
+        let id = t
+            .open(
+                &dir,
+                Some(launch),
+                "",
+                None,
+                200,
+                24,
+                move |b| {
+                    let _ = out_tx.send(b);
+                },
+                move |_, code| {
+                    let _ = end_tx.send(code);
+                },
+            )
+            .unwrap();
+        // Windows asks the terminal where its cursor is. The real screen answers by itself.
+        t.write(id, "\x1b[1;1R").unwrap();
+        t.write(id, "echo got-%RANDOM:~0,0%hello\r\nexit 3\r\n").unwrap();
+        assert_eq!(end.recv_timeout(Duration::from_secs(20)).unwrap(), 3);
+        let mut text = vec![];
+        while let Ok(b) = out.recv_timeout(Duration::from_secs(2)) {
+            text.extend(b);
+        }
+        let text = String::from_utf8_lossy(&text);
+        assert!(text.contains("Temp") && text.contains("got-hello"), "{text}");
+    }
+}

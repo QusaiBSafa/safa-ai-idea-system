@@ -11,6 +11,8 @@ Safa uses the command line tool of the AI you choose, so your subscription cover
 - **Claude:** install [Claude Code](https://code.claude.com/docs/en/setup), then press **Sign in to Claude Code** in Safa.
 - **ChatGPT:** install [Codex](https://developers.openai.com/codex/cli), then press **Sign in to Codex** in Safa.
 
+On Windows, use the tool's own installer. Safa does not start the version that npm installs there.
+
 You can use an API key instead. It is billed separately from your subscription.
 
 ## Slack

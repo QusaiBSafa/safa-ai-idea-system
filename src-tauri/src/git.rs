@@ -200,10 +200,11 @@ mod tests {
 
     fn setup() -> (tempfile::TempDir, PathBuf) {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
-        git(&root, &["init", "-q", "--bare", "-b", "main", "server.git"]).unwrap();
-        git(&root, &["clone", "-q", "server.git", "pay"]).unwrap();
-        let repo = root.join("pay");
+        let root = tmp.path();
+        git(root, &["init", "-q", "--bare", "-b", "main", "server.git"]).unwrap();
+        git(root, &["clone", "-q", "server.git", "pay"]).unwrap();
+        // The app always uses the path as git writes it.
+        let repo = PathBuf::from(inspect(root.join("pay").to_str().unwrap()).unwrap().path);
         for (k, v) in [("user.name", "Test"), ("user.email", "t@example.test"), ("commit.gpgsign", "false")] {
             git(&repo, &["config", k, v]).unwrap();
         }
