@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { start } from "./services.mjs";
+
+const home = process.env.SAFA_E2E_HOME;
+const shots = resolve(process.env.SAFA_E2E_SHOTS ?? "e2e/shots");
+const PORT = 8931;
+const sh = (cmd, args, cwd = home) => execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+mkdirSync(shots, { recursive: true });
+
+// A repository whose "bitbucket.org" server is a folder on this computer.
+const repo = join(home, "code", "payments-api");
+mkdirSync(join(home, "code"), { recursive: true });
+const ssh = join(home, "ssh.sh");
+writeFileSync(ssh, `#!/bin/sh\ncd ${home}/server && for last; do :; done && exec sh -c "$last"\n`);
+chmodSync(ssh, 0o755);
+mkdirSync(join(home, "server/acme"), { recursive: true });
+sh("git", ["init", "-q", "--bare", "-b", "main", "server/acme/payments-api.git"]);
+for (const [k, v] of [["user.name", "Test"], ["user.email", "test@example.test"], ["core.sshCommand", ssh], ["init.defaultBranch", "main"], ["commit.gpgsign", "false"]]) sh("git", ["config", "--global", k, v]);
+sh("git", ["init", "-q", repo]);
+writeFileSync(join(repo, "keys.go"), "package keys\n");
+sh("git", ["remote", "add", "origin", "git@bitbucket.org:acme/payments-api.git"], repo);
+sh("git", ["add", "."], repo);
+sh("git", ["commit", "-q", "-m", "First"], repo);
+sh("git", ["push", "-q", "-u", "origin", "main"], repo);
+
+// A stand-in for Claude Code. It answers drafts, and makes one commit in a step.
+const bin = join(home, "bin");
+mkdirSync(bin);
+writeFileSync(join(bin, "claude"), `#!/bin/sh
+if [ "$1" = "-p" ]; then
+  if grep -q "Suggest a workflow"; then echo '[{"name":"Plan the expiry warning","prompt":"Read keys.go for PAY-493."},{"name":"Send the email","prompt":"Write PAY-493."}]'
+  else echo "I suggest 72 hours, with longer gaps after the first few tries."; fi
+  exit 0
+fi
+echo "Working on: $1" | head -1
+printf 'package keys\\n\\nconst WarnDays = 14\\n' > keys.go
+git add keys.go && git commit -q -m "Warn 14 days before a key expires" && echo "Committed."
+`);
+chmodSync(join(bin, "claude"), 0o755);
+writeFileSync(join(home, ".profile"), `PATH="${bin}:$PATH"\n`);
+
+const { server, sent } = await start(PORT);
+const app = resolve("src-tauri/target/debug/safa");
+const driver = spawn("tauri-driver", [], { stdio: "inherit", env: { ...process.env, SAFA_TEST: "1", SAFA_TEST_SERVER: `http://127.0.0.1:${PORT}`, SHELL: "/bin/sh", PATH: `${bin}:${process.env.PATH}` } });
+
+async function call(method, path, body) {
+  const res = await fetch(`http://127.0.0.1:4444${path}`, { method, body: body && JSON.stringify(body) });
+  const { value } = await res.json();
+  if (value?.error) throw new Error(`${value.error}: ${value.message}`);
+  return value;
+}
+let session;
+const js = (script, ...args) => call("POST", `${session}/execute/sync`, { script, args });
+async function until(what, test, seconds = 15) {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(150)) if (await test()) return;
+  await shot("failed");
+  throw new Error(`Waited for: ${what}\n\n${await js("return document.body.innerText")}`);
+}
+const see = (text, seconds) => until(`"${text}"`, () => js("return document.body.innerText.includes(arguments[0])", text), seconds);
+async function press(name, within = "body") {
+  await until(`button "${name}"`, () =>
+    js(
+      `const box = [...document.querySelectorAll(arguments[1])].at(-1);
+       const b = [...(box?.querySelectorAll("button") ?? [])].find((b) => !b.disabled && (b.getAttribute("aria-label") ?? b.innerText).replace(/\\s+/g, " ").trim().startsWith(arguments[0]));
+       b?.click(); return !!b;`,
+      name,
+      within,
+    ),
+  );
+}
+/** Types with real key events into the field with this label. */
+async function type(label, text) {
+  const id = await js(
+    `const l = [...document.querySelectorAll("label")].find((l) => l.innerText.trim().startsWith(arguments[0]));
+     const f = l.control; f.focus(); f.select?.(); return f;`,
+    label,
+  );
+  const element = Object.values(id)[0];
+  await call("POST", `${session}/element/${element}/clear`, {});
+  await call("POST", `${session}/element/${element}/value`, { text });
+}
+async function shot(name) {
+  await sleep(250);
+  writeFileSync(join(shots, `${name}.png`), Buffer.from(await call("GET", `${session}/screenshot`), "base64"));
+}
+
+try {
+  for (let i = 0; i < 50 && !(await fetch("http://127.0.0.1:4444/status").then(() => true, () => false)); i++) await sleep(200);
+  const open = async () => {
+    const s = await call("POST", "/session", { capabilities: { alwaysMatch: { "tauri:options": { application: app } } } });
+    session = `/session/${s.sessionId}`;
+    await call("POST", `${session}/window/rect`, { width: 1440, height: 900 }).catch(() => {});
+  };
+  await open();
+
+  // Connections
+  await see("Claude Code is installed");
+  await press("Connect Slack");
+  await type("User OAuth Token", "xoxp-e2e-slack");
+  await press("Save", ".row");
+  await see("Connected as qusai in Acme");
+  await press("Connect Jira");
+  await type("Jira address", `http://127.0.0.1:${PORT}`);
+  await type("Atlassian email", "me@acme.test");
+  await type("API token", "e2e-jira");
+  await press("Save", ".row");
+  await see("Connected as Qusai");
+  await press("Connect Bitbucket");
+  await type("API token", "e2e-bitbucket");
+  await press("Save", ".row");
+  await until("Bitbucket", () => js(`return document.querySelectorAll(".chip.good").length === 3`));
+  // The folder picker belongs to the system, so the test adds the folder directly.
+  await js(`return window.__TAURI_INTERNALS__.invoke("add_repo", { path: arguments[0] }).then(() => location.reload())`, repo);
+  await see("Needs your reply", 30);
+  await press("Connections");
+  await see("payments-api");
+  await shot("1-connect");
+  await press("See what needs me");
+
+  // Catch-up
+  await see("Cache currency rates");
+  await see("The build failed on PAY-439");
+  await press("Lena Fischer Slack");
+  await press("Draft with Claude");
+  await until("a draft", () => js(`return document.querySelector("#draft").value.startsWith("I suggest 72 hours")`));
+  await shot("2-catch-up");
+  await press("Send to Slack");
+  await until("the reply", () => sent.some((s) => s.path === "/slack/chat.postMessage" && s.body.text.startsWith("I suggest")));
+  await until("the item to go", () => js(`return !document.body.innerText.includes("Should failed webhooks retry for 24")`));
+
+  // Tickets
+  await press("Tickets");
+  await see("Fix the build");
+  await see("Reply to Omar Haddad");
+  await shot("3-tickets");
+  await press("PAY-493");
+  await see("Email the account owner 14 days");
+  await press("Fit to this ticket");
+  await see("Plan the expiry warning");
+  await shot("4-ticket");
+
+  // Worktree, terminal, step, push, pull request
+  await press("Create worktree");
+  const tree = join(home, "code", "payments-api-worktrees", "PAY-493");
+  await until("the worktree", () => js(`return [...document.querySelectorAll("option")].some((o) => o.textContent.includes("feature/PAY-493-warn-before-an-api-key"))`));
+  await until("a terminal", () => js(`return !!document.querySelector(".term-box .xterm")`));
+  await js(`document.querySelector(".xterm-helper-textarea").focus()`);
+  const keys = [...("pwd > typed.txt; echo the quick brown fox jumps over the lazy dog >> typed.txt" + "\uE007")].flatMap((value) => [{ type: "keyDown", value }, { type: "keyUp", value }]);
+  await call("POST", `${session}/actions`, { actions: [{ type: "key", id: "keyboard", actions: keys }] });
+  await until("typing in the terminal", () => readdirSync(tree).includes("typed.txt") && readFileSync(join(tree, "typed.txt"), "utf8").trim() === `${tree}\nthe quick brown fox jumps over the lazy dog`);
+  sh("rm", ["typed.txt"], tree);
+  await press("Run in a terminal");
+  await see("Push 1 commit to a new branch on the server?", 20);
+  await shot("5-in-progress");
+  await press("See changes");
+  await see("+const WarnDays = 14");
+  await shot("6-changes");
+  await press("Close", "dialog");
+  assert.equal(sh("git", ["branch"], join(home, "server/acme/payments-api.git")).includes("PAY-493"), false, "nothing may be pushed before the button");
+  await press("Push commit");
+  await see("Your branch is on the server.");
+  assert.match(sh("git", ["log", "-1", "--format=%s", "feature/PAY-493-warn-before-an-api-key"], join(home, "server/acme/payments-api.git")), /Warn 14 days/);
+  await press("Open a pull request");
+  await see("Title");
+  await press("Open pull request", "dialog");
+  await see("Pull request #330", 20);
+  await see("Running");
+  await shot("7-pull-request");
+
+  // After a restart, everything is still there, and no token is in a file.
+  await call("DELETE", session);
+  await sleep(1000);
+  await open();
+  await see("Needs your reply");
+  await press("PAY-493");
+  await see("Pull request #330");
+  const files = sh("sh", ["-c", `grep -rlE 'xoxp-e2e|e2e-jira|e2e-bitbucket' "$0" --include='*.json' || true`, home]);
+  assert.equal(files, "", "tokens must stay in the keychain");
+  await call("DELETE", session);
+  console.log("The app works from catch-up to pull request.");
+} finally {
+  driver.kill();
+  server.close();
+}

@@ -1,0 +1,501 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, service, type GitStatus, type PullRequest, type Step, type Ticket, type TicketDetail, type Worktree } from "./api";
+import { Said } from "./CatchUp";
+import { branchName, prFor, repoOf, standardSteps, withComments, worktreeFor } from "./logic";
+import { openTerminal } from "./terminals";
+import { Action, Dialog, Icon, Terminals, useSafa } from "./ui";
+
+export function TicketScreen({ id }: { id: string }) {
+  const { state, trees, work, go, settings, saveWork, run, reloadTrees } = useSafa();
+  const ticket = state.tickets.find((t) => t.key === id);
+  const pr = prFor(state.prs, id);
+  const linked = worktreeFor(trees, id, work[id]?.path);
+  const [repo, setRepo] = useState(settings.repos[0]?.path ?? "");
+  const [path, setPath] = useState("");
+  const here = trees.find((w) => w.path === path) ?? linked;
+  const place = here?.path ?? repo;
+
+  if (!ticket)
+    return (
+      <div className="none">
+        <p>{id} is no longer in your list of open tickets.</p>
+        <button type="button" className="btn" onClick={() => go({ name: "tickets" })}>
+          Back to tickets
+        </button>
+      </div>
+    );
+
+  const stage = pr?.state === "merged" ? 4 : pr ? 2 : linked ? 1 : 0;
+
+  /** Every step and terminal needs a worktree, so nothing runs in the main folder by accident. */
+  const start = (step: Step) =>
+    run(async () => {
+      if (!here || here.main) throw new Error("Create a worktree first. Steps run there, so your main folder stays as it is.");
+      await openTerminal("step", here.path, step.name, withComments(step.prompt, /answer|comment|feedback/i.test(step.name) ? pr : undefined));
+    });
+
+  return (
+    <>
+      <header className="ticket-top">
+        <div>
+          <div className="line">
+            <button type="button" className="link" onClick={() => go({ name: "tickets" })}>
+              <Icon name="back" size={14} />
+              Tickets
+            </button>
+            <code>{id}</code>
+            <span className="chip plain">{ticket.status}</span>
+          </div>
+          <h1>{ticket.title}</h1>
+        </div>
+        <ol className="track" aria-label="Progress">
+          {["Ticket", "Worktree", "Pull request", "Merged"].map((name, i) => (
+            <li key={name} className={i < stage ? "done" : i === stage ? "now" : ""} aria-current={i === stage ? "step" : undefined}>
+              <i>{i < stage && <Icon name="check" size={11} />}</i>
+              {name}
+            </li>
+          ))}
+        </ol>
+      </header>
+      <div className="bench">
+        <Info ticket={ticket} />
+        <section className="center" aria-label="Worktree and terminals">
+          {here ? (
+            <TreeBar here={here} linked={linked} pick={setPath} />
+          ) : (
+            <NewWorktree
+              ticket={ticket}
+              repo={repo}
+              setRepo={setRepo}
+              created={async (w) => {
+                saveWork(id, { path: w.path });
+                await run(reloadTrees);
+                if (settings.autoSwitch) {
+                  setPath(w.path);
+                  await run(() => openTerminal("shell", w.path, "Shell"));
+                }
+              }}
+            />
+          )}
+          <Terminals path={place} />
+          {here && !here.main && <Ship key={here.path} tree={here} ticket={ticket} pr={pr} />}
+        </section>
+        <section className="right">
+          {pr && <PullPanel pr={pr} />}
+          <Workflow ticket={ticket} repo={here?.repo ?? repo} start={start} />
+        </section>
+      </div>
+    </>
+  );
+}
+
+function Info({ ticket }: { ticket: Ticket }) {
+  const { run } = useSafa();
+  const [detail, setDetail] = useState<TicketDetail>();
+  const [problem, setProblem] = useState("");
+  const [comment, setComment] = useState("");
+  const load = useCallback(() => {
+    service<TicketDetail>("ticket.get", { key: ticket.key }).then(setDetail, (e) => setProblem(String(e)));
+  }, [ticket.key]);
+  useEffect(load, [load]);
+  return (
+    <section className="info" aria-label="Ticket details">
+      {problem && <p>{problem}</p>}
+      {!detail && !problem && <p className="quiet">Loading the ticket…</p>}
+      {detail && (
+        <>
+          <div>
+            <h2>Description</h2>
+            <p className="text">{detail.description || "This ticket has no description."}</p>
+          </div>
+          <div>
+            <h2>Comments</h2>
+            {detail.comments.length === 0 && <p className="quiet">No comments yet.</p>}
+            {detail.comments.map((c, i) => (
+              <Said key={i} by={c.mine ? "You" : c.by} at={c.at} text={c.text} />
+            ))}
+          </div>
+          <div className="reply">
+            <label htmlFor="comment">Add a comment</label>
+            <textarea id="comment" rows={3} value={comment} onChange={(e) => setComment(e.target.value)} />
+            <Action
+              kind="small"
+              busy="Posting…"
+              disabled={!comment.trim()}
+              onClick={() =>
+                run(async () => {
+                  await service("ticket.comment", { key: ticket.key, text: comment });
+                  setComment("");
+                  load();
+                })
+              }
+            >
+              Post to Jira
+            </Action>
+          </div>
+          {detail.transitions.length > 0 && (
+            <label>
+              Move ticket to
+              <select
+                value=""
+                onChange={(e) =>
+                  run(async () => {
+                    await service("ticket.move", { key: ticket.key, transition: e.target.value });
+                    load();
+                    await service("sync");
+                  })
+                }
+              >
+                <option value="">Choose a status</option>
+                {detail.transitions.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </>
+      )}
+      <button type="button" className="btn small" onClick={() => run(() => api.openLink(ticket.url))}>
+        <Icon name="out" size={15} />
+        Open in Jira
+      </button>
+    </section>
+  );
+}
+
+function NewWorktree({ ticket, repo, setRepo, created }: { ticket: Ticket; repo: string; setRepo: (r: string) => void; created: (w: Worktree) => Promise<void> }) {
+  const { settings, saveSettings, run, go } = useSafa();
+  const [branches, setBranches] = useState<string[]>([]);
+  const [base, setBase] = useState("");
+  const [branch, setBranch] = useState(() => branchName(ticket));
+  const info = repoOf(settings.repos, repo);
+  useEffect(() => {
+    if (!repo) return;
+    setBase(info?.base ?? "");
+    void run(async () => setBranches(await api.branches(repo)));
+  }, [repo]);
+  if (!info)
+    return (
+      <div className="new-tree">
+        <h2>Add a repository first</h2>
+        <p>Safa creates worktrees from repositories on this computer.</p>
+        <button type="button" className="btn main" onClick={() => go({ name: "connect" })}>
+          Open Connections
+        </button>
+      </div>
+    );
+  return (
+    <div className="new-tree">
+      <div>
+        <h2>Create a worktree for this ticket</h2>
+        <p>You get a separate folder and branch, so your other work stays as it is.</p>
+      </div>
+      <div className="fields">
+        <label>
+          Repository
+          <select value={repo} onChange={(e) => setRepo(e.target.value)}>
+            {settings.repos.map((r) => (
+              <option key={r.path} value={r.path}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Start from
+          <select value={base} onChange={(e) => setBase(e.target.value)}>
+            {[...new Set([info.base, ...branches])].map((b) => (
+              <option key={b}>{b}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label>
+        Branch name
+        <input className="mono" value={branch} onChange={(e) => setBranch(e.target.value)} />
+      </label>
+      <div className="line">
+        <Action
+          kind="main"
+          busy="Creating…"
+          disabled={!branch.trim()}
+          onClick={async () => {
+            const w = await run(() => api.createWorktree(repo, ticket.key, base, branch.trim()));
+            if (w) await created(w);
+          }}
+        >
+          <Icon name="branch" />
+          Create worktree
+        </Action>
+        <label className="tick">
+          <input type="checkbox" checked={settings.autoSwitch} onChange={(e) => saveSettings({ ...settings, autoSwitch: e.target.checked })} />
+          Open a terminal in it when it is ready
+        </label>
+      </div>
+    </div>
+  );
+}
+
+function TreeBar({ here, linked, pick }: { here: Worktree; linked?: Worktree; pick: (path: string) => void }) {
+  const { trees, settings, run, reloadTrees } = useSafa();
+  return (
+    <div className="tree-bar">
+      <Icon name="branch" size={17} />
+      <label htmlFor="tree">Worktree</label>
+      <select id="tree" className="mono" value={here.path} onChange={(e) => pick(e.target.value)}>
+        {trees.map((w) => (
+          <option key={w.path} value={w.path}>
+            {repoOf(settings.repos, w.repo)?.name}: {w.branch || "detached"}
+            {w.main ? " (main folder)" : ""}
+          </option>
+        ))}
+      </select>
+      {here === linked && (
+        <Action
+          kind="small"
+          busy="Removing…"
+          onClick={() =>
+            run(async () => {
+              await api.removeWorktree(here.path);
+              pick("");
+              await reloadTrees();
+            })
+          }
+        >
+          Remove worktree
+        </Action>
+      )}
+    </div>
+  );
+}
+
+/** The bar that asks before anything leaves this computer. */
+function Ship({ tree, ticket, pr }: { tree: Worktree; ticket: Ticket; pr?: PullRequest }) {
+  const { run, settings } = useSafa();
+  const [status, setStatus] = useState<GitStatus>();
+  const [diff, setDiff] = useState<string>();
+  const [form, setForm] = useState(false);
+  const refresh = useCallback(() => api.gitStatus(tree.path).then(setStatus, () => setStatus(undefined)), [tree.path]);
+  useEffect(() => {
+    void refresh();
+    const timer = setInterval(() => document.visibilityState === "visible" && void refresh(), 5000);
+    return () => clearInterval(timer);
+  }, [refresh]);
+  if (!status) return null;
+  const commits = `${status.ahead} ${status.ahead === 1 ? "commit" : "commits"}`;
+  const openPr = pr?.state === "open" ? pr : undefined;
+  const base = repoOf(settings.repos, tree.repo)?.base ?? "main";
+  if (status.ahead > 0)
+    return (
+      <div className="ship">
+        <div>
+          <b>
+            Push {commits} to {openPr ? `pull request #${openPr.number}` : "a new branch on the server"}?
+          </b>
+          <p>
+            Latest: {status.lastCommit}.{status.changed > 0 && ` ${status.changed} changed ${status.changed === 1 ? "file is" : "files are"} not committed yet.`}
+          </p>
+        </div>
+        <Action onClick={() => run(async () => setDiff(await api.gitDiff(tree.path)))}>See changes</Action>
+        <Action
+          kind="main"
+          busy="Pushing…"
+          onClick={() =>
+            run(async () => {
+              await api.gitPush(tree.path);
+              await refresh();
+              if (openPr) await service("sync");
+            })
+          }
+        >
+          Push {status.ahead === 1 ? "commit" : "commits"}
+        </Action>
+        {diff !== undefined && (
+          <Dialog title={`What Safa will push: ${commits}`} onClose={() => setDiff(undefined)}>
+            <Diff text={diff} />
+          </Dialog>
+        )}
+      </div>
+    );
+  if (status.pushed && !openPr && pr?.state !== "merged")
+    return (
+      <div className="ship calm">
+        <div>
+          <b>Your branch is on the server.</b>
+          <p>Open a pull request when it is ready for review.</p>
+        </div>
+        <button type="button" className="btn main" onClick={() => setForm(true)}>
+          Open a pull request
+        </button>
+        {form && <NewPull tree={tree} ticket={ticket} branch={status.branch} base={base} close={() => setForm(false)} />}
+      </div>
+    );
+  return (
+    <div className="ship quiet-bar">
+      {status.changed > 0 ? `${status.changed} changed ${status.changed === 1 ? "file" : "files"}, not committed yet.` : "Nothing to push."}
+    </div>
+  );
+}
+
+const Diff = ({ text }: { text: string }) => (
+  <pre className="diff" tabIndex={0}>
+    {text.split("\n").map((l, i) => (
+      <span key={i} className={/^\+(?!\+\+ )/.test(l) ? "add" : /^-(?!-- )/.test(l) ? "del" : l.startsWith("diff ") ? "file" : ""}>
+        {l + "\n"}
+      </span>
+    ))}
+  </pre>
+);
+
+function NewPull({ tree, ticket, branch, base, close }: { tree: Worktree; ticket: Ticket; branch: string; base: string; close: () => void }) {
+  const { run } = useSafa();
+  const [title, setTitle] = useState(`${ticket.key} ${ticket.title}`);
+  const [text, setText] = useState(`${ticket.url}\n`);
+  return (
+    <Dialog title="Open a pull request" onClose={close}>
+      <div className="form">
+        <p>
+          From <code>{branch}</code> into <code>{base}</code>
+        </p>
+        <label>
+          Title
+          <input value={title} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <label>
+          Description
+          <textarea rows={7} value={text} onChange={(e) => setText(e.target.value)} />
+        </label>
+        <Action
+          kind="main"
+          busy="Opening…"
+          disabled={!title.trim()}
+          onClick={() =>
+            run(async () => {
+              await service("pr.create", { repo: tree.repo, title, description: text, branch, base });
+              close();
+              await service("sync");
+            })
+          }
+        >
+          Open pull request
+        </Action>
+      </div>
+    </Dialog>
+  );
+}
+
+const builds = { passed: ["Passed", "good"], failed: ["Failed", "bad"], running: ["Running", "info"], none: ["No builds", "plain"] };
+
+function PullPanel({ pr }: { pr: PullRequest }) {
+  const { run } = useSafa();
+  const host = pr.host === "github" ? "GitHub" : "Bitbucket";
+  const [text, tone] = builds[pr.build];
+  return (
+    <div>
+      <div className="line">
+        <h2>Pull request #{pr.number}</h2>
+        <span className="end quiet">{pr.state === "merged" ? "Merged" : host}</span>
+      </div>
+      {pr.state === "open" && (
+        <dl>
+          <div>
+            <dt>Build</dt>
+            <dd>
+              <span className={`chip ${tone}`}>{text}</span>
+            </dd>
+          </div>
+          <div>
+            <dt>Approvals</dt>
+            <dd>
+              {pr.approvals} of {Math.max(pr.reviewers, pr.approvals)}
+            </dd>
+          </div>
+          <div>
+            <dt>Waiting for</dt>
+            <dd>{pr.waitingFor.join(", ") || "Nobody"}</dd>
+          </div>
+          <div>
+            <dt>Merge conflicts</dt>
+            <dd>{{ yes: "Yes", no: "None", unknown: "Not known yet" }[pr.conflicts]}</dd>
+          </div>
+        </dl>
+      )}
+      {pr.comments
+        .filter((c) => !c.mine)
+        .map((c) => (
+          <div key={c.id} className="why">
+            <b>{c.by}</b> <small>{c.path}</small>
+            <p>{c.text}</p>
+          </div>
+        ))}
+      <button type="button" className="btn small" onClick={() => run(() => api.openLink(pr.url))}>
+        <Icon name="out" size={15} />
+        Open in {host}
+      </button>
+    </div>
+  );
+}
+
+function Workflow({ ticket, repo, start }: { ticket: Ticket; repo: string; start: (s: Step) => void }) {
+  const { work, saveWork, run, settings } = useSafa();
+  const steps = work[ticket.key]?.steps ?? standardSteps(ticket);
+  const now = steps.findIndex((s) => !s.done);
+  const [open, setOpen] = useState(now);
+  const ai = settings.ai === "codex" ? "ChatGPT" : "Claude";
+  const set = (i: number, change: Partial<Step>) => saveWork(ticket.key, { steps: steps.map((s, j) => (j === i ? { ...s, ...change } : s)) });
+  return (
+    <div className="workflow">
+      <div className="line">
+        <h2>Suggested workflow</h2>
+        <Action
+          kind="small end"
+          busy={`${ai} is reading…`}
+          disabled={!repo}
+          onClick={() =>
+            run(async () => {
+              saveWork(ticket.key, { steps: await service<Step[]>("workflow.suggest", { key: ticket.key, repo }) });
+              setOpen(0);
+            })
+          }
+        >
+          Fit to this ticket
+        </Action>
+      </div>
+      <ol>
+        {steps.map((s, i) => (
+          <li key={i} className={s.done ? "done" : i === now ? "now" : ""}>
+            <button type="button" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}>
+              <i>{s.done ? <Icon name="check" size={13} /> : i + 1}</i>
+              {s.name}
+              <small>{s.done ? "Done" : open === i ? "Hide prompt" : "Show prompt"}</small>
+            </button>
+            {open === i && (
+              <div>
+                <textarea aria-label={`Prompt for ${s.name}`} rows={5} value={s.prompt} onChange={(e) => set(i, { prompt: e.target.value })} />
+                <div className="line">
+                  <Action kind="small main" onClick={() => start(s)}>
+                    <Icon name="play" size={14} />
+                    Run in a terminal
+                  </Action>
+                  <button
+                    type="button"
+                    className="btn small"
+                    onClick={() => {
+                      set(i, { done: !s.done });
+                      if (!s.done) setOpen(i + 1);
+                    }}
+                  >
+                    {s.done ? "Mark as not done" : "Mark as done"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+      <p className="quiet">Safa asks you before it pushes code, opens a pull request or posts to Jira or Slack.</p>
+    </div>
+  );
+}

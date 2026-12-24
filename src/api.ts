@@ -1,0 +1,91 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type ServiceName = "slack" | "jira" | "bitbucket" | "github" | "ai";
+export type Message = { by: string; at: string; text: string; mine: boolean };
+export type Item = {
+  id: string;
+  group: "reply" | "fix" | "review" | "news";
+  source: "slack" | "jira" | "bitbucket" | "github";
+  who: string;
+  where: string;
+  ask: string;
+  why: string;
+  url: string;
+  ticket: string;
+  at: string;
+  messages: Message[];
+  canReply: boolean;
+};
+export type Ticket = { key: string; title: string; status: string; category: string; url: string; updated: string };
+export type TicketDetail = Ticket & { description: string; comments: Message[]; transitions: { id: string; name: string }[] };
+export type PullRequest = {
+  host: "bitbucket" | "github";
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  branch: string;
+  state: "open" | "merged";
+  build: "passed" | "failed" | "running" | "none";
+  approvals: number;
+  reviewers: number;
+  waitingFor: string[];
+  conflicts: "yes" | "no" | "unknown";
+  comments: (Message & { id: string; path: string })[];
+  tickets: string[];
+  mine: boolean;
+};
+export type State = {
+  items: Item[];
+  tickets: Ticket[];
+  prs: PullRequest[];
+  errors: Record<string, string>;
+  lastSync: string;
+  nextSync: string;
+  syncing: boolean;
+};
+export type Repo = { path: string; name: string; base: string; remote: string };
+export type Settings = {
+  ai: "claude" | "codex";
+  aiAuth: "plan" | "key";
+  schedule: "hourly" | "daily" | "manual";
+  dailyAt: string;
+  autoSwitch: boolean;
+  jira: { url: string; email: string };
+  bitbucket: { url: string; email: string };
+  repos: Repo[];
+};
+export type Step = { name: string; prompt: string; done?: boolean };
+export type Work = { steps?: Step[]; path?: string };
+export type Worktree = { repo: string; path: string; branch: string; main: boolean };
+export type GitStatus = { branch: string; ahead: number; changed: number; pushed: boolean; lastCommit: string };
+export type Boot = {
+  settings: Settings;
+  connected: ServiceName[];
+  tools: string[];
+  work: Record<string, Work>;
+  state: State;
+  problem: string | null;
+};
+
+export const service = <T = unknown>(method: string, params: Record<string, unknown> = {}) => invoke<T>("service", { method, params });
+
+export const api = {
+  boot: () => invoke<Boot>("boot"),
+  setPreferences: (s: Settings) =>
+    invoke("set_preferences", { ai: s.ai, aiAuth: s.aiAuth, schedule: s.schedule, dailyAt: s.dailyAt, autoSwitch: s.autoSwitch }),
+  connect: (name: ServiceName, secret: string, url = "", email = "") => invoke<string>("connect", { service: name, secret, url, email }),
+  disconnect: (name: ServiceName) => invoke("disconnect", { service: name }),
+  addRepo: (path: string) => invoke<Repo>("add_repo", { path }),
+  removeRepo: (path: string) => invoke("remove_repo", { path }),
+  saveWork: (ticket: string, value: Work) => invoke("save_work", { ticket, value }),
+  branches: (repo: string) => invoke<string[]>("branches", { repo }),
+  worktrees: () => invoke<Worktree[]>("worktrees"),
+  createWorktree: (repo: string, ticket: string, base: string, branch: string) =>
+    invoke<Worktree>("create_worktree", { repo, ticket, base, branch }),
+  removeWorktree: (path: string) => invoke("remove_worktree", { path }),
+  gitStatus: (path: string) => invoke<GitStatus>("git_status", { path }),
+  gitDiff: (path: string) => invoke<string>("git_diff", { path }),
+  gitPush: (path: string) => invoke("git_push", { path }),
+  openLink: (url: string) => invoke("open_link", { url }),
+};
