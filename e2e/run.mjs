@@ -171,6 +171,20 @@ try {
   await see("Running");
   await shot("7-pull-request");
 
+  // Close the worktree, and open it again.
+  await press("Close worktree");
+  await see("Close the worktree for PAY-493?");
+  await shot("8-close");
+  await press("Close worktree", "dialog");
+  await see("The worktree for PAY-493 is closed.");
+  await see("Closed 1");
+  await press("Refresh");
+  await see("Updated just now.");
+  await shot("9-closed");
+  await press("Reopen", ".toast");
+  await see("Pull request #330");
+  assert.equal(readFileSync(join(tree, "keys.go"), "utf8").includes("WarnDays"), true, "closing keeps the folder");
+
   // After a restart, everything is still there, and no token is in a file.
   await call("DELETE", session);
   await sleep(1000);

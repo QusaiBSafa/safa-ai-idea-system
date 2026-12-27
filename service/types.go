@@ -129,11 +129,12 @@ type PRComment struct {
 
 // State is what the window draws.
 type State struct {
-	Items    []Item            `json:"items"`
-	Tickets  []Ticket          `json:"tickets"`
-	PRs      []PullRequest     `json:"prs"`
-	Errors   map[string]string `json:"errors"`
-	LastSync time.Time         `json:"lastSync"`
-	NextSync time.Time         `json:"nextSync"`
-	Syncing  bool              `json:"syncing"`
+	Items     []Item            `json:"items"`
+	Tickets   []Ticket          `json:"tickets"`
+	PRs       []PullRequest     `json:"prs"`
+	Errors    map[string]string `json:"errors"`
+	LastSync  time.Time         `json:"lastSync"`
+	TicketsAt time.Time         `json:"ticketsAt"`
+	NextSync  time.Time         `json:"nextSync"`
+	Syncing   bool              `json:"syncing"`
 }

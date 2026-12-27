@@ -26,11 +26,12 @@ var defaultEndpoints = Endpoints{
 
 // saved is written to disk between runs. It holds no tokens.
 type saved struct {
-	BySource map[string]*sourceData `json:"bySource"`
-	Done     map[string]time.Time   `json:"done"`
-	Snoozed  map[string]time.Time   `json:"snoozed"`
-	Seen     map[string]time.Time   `json:"seen"`
-	LastSync time.Time              `json:"lastSync"`
+	BySource  map[string]*sourceData `json:"bySource"`
+	Done      map[string]time.Time   `json:"done"`
+	Snoozed   map[string]time.Time   `json:"snoozed"`
+	Seen      map[string]time.Time   `json:"seen"`
+	LastSync  time.Time              `json:"lastSync"`
+	TicketsAt time.Time              `json:"ticketsAt"`
 }
 
 type sourceData struct {
@@ -221,6 +222,9 @@ func (a *App) sync(ctx context.Context) {
 			d = &sourceData{Items: prev.Items, Tickets: prev.Tickets, PRs: prev.PRs, Error: d.Error}
 		}
 		a.data.BySource[name] = d
+		if name == "jira" && d.Error == "" {
+			a.data.TicketsAt = a.now().UTC()
+		}
 	}
 	a.data.LastSync = a.now().UTC()
 	a.next = nextSync(a.cfg.Settings, a.data.LastSync, a.now())
@@ -237,6 +241,29 @@ func (a *App) sync(ctx context.Context) {
 	if len(news) > 0 {
 		a.emit("new-items", news)
 	}
+}
+
+// refreshTickets asks Jira alone, and keeps the old tickets if it cannot.
+func (a *App) refreshTickets(ctx context.Context) error {
+	cfg := a.config()
+	if !connected(cfg, "jira") {
+		return errors.New("Connect Jira first.")
+	}
+	d := a.checkJira(ctx, cfg, a.now().Add(-lookBack))
+	if d.Error != "" {
+		return errors.New(d.Error)
+	}
+	a.mu.Lock()
+	if !connected(a.cfg, "jira") {
+		a.mu.Unlock()
+		return nil
+	}
+	a.data.BySource["jira"] = d
+	a.data.TicketsAt = a.now().UTC()
+	err := a.save()
+	a.mu.Unlock()
+	a.emit("state", a.state())
+	return err
 }
 
 // unseen returns items that need the user and were not announced before.
@@ -388,7 +415,7 @@ func (a *App) visible() []Item {
 func (a *App) state() State {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s := State{Items: a.visible(), Tickets: []Ticket{}, PRs: []PullRequest{}, Errors: map[string]string{}, LastSync: a.data.LastSync, NextSync: a.next, Syncing: a.syncing}
+	s := State{Items: a.visible(), Tickets: []Ticket{}, PRs: []PullRequest{}, Errors: map[string]string{}, LastSync: a.data.LastSync, TicketsAt: a.data.TicketsAt, NextSync: a.next, Syncing: a.syncing}
 	for _, name := range []string{"slack", "jira", "bitbucket", "github"} {
 		if d := a.data.BySource[name]; d != nil {
 			s.Tickets = append(s.Tickets, d.Tickets...)

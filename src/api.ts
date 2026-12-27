@@ -41,6 +41,7 @@ export type State = {
   prs: PullRequest[];
   errors: Record<string, string>;
   lastSync: string;
+  ticketsAt: string;
   nextSync: string;
   syncing: boolean;
 };
@@ -56,7 +57,15 @@ export type Settings = {
   repos: Repo[];
 };
 export type Step = { name: string; prompt: string; done?: boolean };
-export type Work = { steps?: Step[]; path?: string };
+export type Work = {
+  steps?: Step[];
+  path?: string;
+  /** A closed worktree is kept on disk, but no longer listed as open. */
+  closed?: boolean;
+  repo?: string;
+  branch?: string;
+  title?: string;
+};
 export type Worktree = { repo: string; path: string; branch: string; main: boolean };
 export type GitStatus = { branch: string; ahead: number; changed: number; pushed: boolean; lastCommit: string };
 export type Boot = {

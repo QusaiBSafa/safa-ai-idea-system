@@ -13,6 +13,8 @@ export type Safa = Omit<Boot, "problem" | "state" | "work"> & {
   run: <T>(task: () => Promise<T>) => Promise<T | undefined>;
   reload: () => Promise<void>;
   reloadTrees: () => Promise<Worktree[]>;
+  /** Shows that a worktree was closed, with a way back. */
+  announceClosed: (key: string) => void;
   saveWork: (key: string, change: Work) => void;
   saveSettings: (s: Settings) => void;
 };
@@ -79,14 +81,14 @@ export function Choice<T extends string>({ label, value, options, onChange }: { 
   );
 }
 
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, onClose, children, kind = "" }: { title: string; onClose: () => void; children: ReactNode; kind?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal?.();
   }, []);
   return (
-    <dialog ref={ref} className="dialog" aria-label={title} onClose={onClose}>
+    <dialog ref={ref} className={`dialog ${kind}`} aria-label={title} onClose={onClose}>
       <header>
         <h2>{title}</h2>
         <button type="button" className="icon" aria-label="Close" onClick={onClose}>

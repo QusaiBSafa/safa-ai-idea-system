@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, service, type GitStatus, type PullRequest, type Step, type Ticket, type TicketDetail, type Worktree } from "./api";
 import { Said } from "./CatchUp";
-import { branchName, prFor, repoOf, standardSteps, withComments, worktreeFor } from "./logic";
+import { CloseDialog, ClosedNotice } from "./closing";
+import { branchName, openTree, prFor, repoOf, standardSteps, withComments } from "./logic";
 import { openTerminal } from "./terminals";
 import { Action, Dialog, Icon, Terminals, useSafa } from "./ui";
 
@@ -9,9 +10,10 @@ export function TicketScreen({ id }: { id: string }) {
   const { state, trees, work, go, settings, saveWork, run, reloadTrees } = useSafa();
   const ticket = state.tickets.find((t) => t.key === id);
   const pr = prFor(state.prs, id);
-  const linked = worktreeFor(trees, id, work[id]?.path);
+  const linked = openTree(trees, id, work[id]);
   const [repo, setRepo] = useState(settings.repos[0]?.path ?? "");
   const [path, setPath] = useState("");
+  const [closing, setClosing] = useState(false);
   const here = trees.find((w) => w.path === path) ?? linked;
   const place = here?.path ?? repo;
 
@@ -57,18 +59,26 @@ export function TicketScreen({ id }: { id: string }) {
           ))}
         </ol>
       </header>
+      <div className="views">
+        <div className="tabs" role="group" aria-label="Ticket views">
+          <button type="button" aria-pressed="true">
+            Work
+          </button>
+        </div>
+        {here && <TreeBar here={here} linked={linked} pick={setPath} close={() => setClosing(true)} />}
+      </div>
+      {closing && linked && <CloseDialog ticket={ticket} tree={linked} done={() => setClosing(false)} />}
       <div className="bench">
         <Info ticket={ticket} />
         <section className="center" aria-label="Worktree and terminals">
-          {here ? (
-            <TreeBar here={here} linked={linked} pick={setPath} />
-          ) : (
+          {!here && work[id]?.closed && <ClosedNotice ticket={id} />}
+          {!here && (
             <NewWorktree
               ticket={ticket}
               repo={repo}
               setRepo={setRepo}
               created={async (w) => {
-                saveWork(id, { path: w.path });
+                saveWork(id, { path: w.path, closed: false });
                 await run(reloadTrees);
                 if (settings.autoSwitch) {
                   setPath(w.path);
@@ -238,12 +248,14 @@ function NewWorktree({ ticket, repo, setRepo, created }: { ticket: Ticket; repo:
   );
 }
 
-function TreeBar({ here, linked, pick }: { here: Worktree; linked?: Worktree; pick: (path: string) => void }) {
-  const { trees, settings, run, reloadTrees } = useSafa();
+function TreeBar({ here, linked, pick, close }: { here: Worktree; linked?: Worktree; pick: (path: string) => void; close: () => void }) {
+  const { trees, settings } = useSafa();
   return (
     <div className="tree-bar">
-      <Icon name="branch" size={17} />
-      <label htmlFor="tree">Worktree</label>
+      <label htmlFor="tree">
+        <Icon name="branch" size={16} />
+        Worktree
+      </label>
       <select id="tree" className="mono" value={here.path} onChange={(e) => pick(e.target.value)}>
         {trees.map((w) => (
           <option key={w.path} value={w.path}>
@@ -253,19 +265,9 @@ function TreeBar({ here, linked, pick }: { here: Worktree; linked?: Worktree; pi
         ))}
       </select>
       {here === linked && (
-        <Action
-          kind="small"
-          busy="Removing…"
-          onClick={() =>
-            run(async () => {
-              await api.removeWorktree(here.path);
-              pick("");
-              await reloadTrees();
-            })
-          }
-        >
-          Remove worktree
-        </Action>
+        <button type="button" className="btn small" onClick={close}>
+          Close worktree
+        </button>
       )}
     </div>
   );

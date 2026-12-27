@@ -52,6 +52,11 @@ export function worktreeFor(trees: Worktree[], key: string, saved?: string): Wor
   return trees.find((w) => !w.main && w.path === saved) ?? trees.find((w) => !w.main && namesTicket(w.branch, key));
 }
 
+/** The worktree a ticket is working in. A closed one does not count. */
+export function openTree(trees: Worktree[], key: string, work?: { path?: string; closed?: boolean }): Worktree | undefined {
+  return work?.closed ? undefined : worktreeFor(trees, key, work?.path);
+}
+
 export function branchName(t: Ticket): string {
   const words = t.title
     .normalize("NFKD")

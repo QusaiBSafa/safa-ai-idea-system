@@ -67,6 +67,8 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 	case "sync":
 		go a.sync(ctx)
 		return true, nil
+	case "tickets.refresh":
+		return true, a.refreshTickets(ctx)
 	case "test":
 		return a.test(ctx, p)
 	case "item.done":
