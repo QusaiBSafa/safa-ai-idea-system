@@ -3042,6 +3042,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tempfile",
+ "uuid",
  "which",
 ]
 

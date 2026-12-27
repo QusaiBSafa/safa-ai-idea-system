@@ -1,6 +1,9 @@
 //! Finds Claude Code and Codex, and prepares how they are started.
 
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 /// The PATH from the user's shell. Apps opened from a dock or menu often get a
 /// shorter one, which would hide programs such as claude and node.
@@ -52,11 +55,50 @@ pub struct Launch {
     pub args: Vec<String>,
 }
 
+/// What a step needs beyond its prompt.
+pub struct Run<'a> {
+    pub id: &'a str,
+    /// The only folder outside the worktree that the AI may write to.
+    pub output: &'a Path,
+    /// A run that reproduces a ticket's issue in the running app.
+    pub reproduce: bool,
+    /// Claude in Chrome works with a plan sign-in only.
+    pub chrome: bool,
+}
+
+fn additions(run: &Run) -> String {
+    let out = run.output.display();
+    if !run.reproduce {
+        return format!(
+            "Commit your work when it is ready. Do not push, open pull requests or post messages: I do that in Safa.\n\
+             Save any plan, report or other document as a Markdown file in {out}."
+        );
+    }
+    format!(
+        "Do not commit or push anything, and do not post messages.\n\
+         - Use your browser tools. If you have none, use Playwright through npx, with its script in {out}.\n\
+         - Save each screenshot in {out}. If a tool saves it elsewhere, copy it there.\n\
+         - Keep {out}/progress.md up to date, one line per step: \"done: …\" or \"now: …\".\n\
+         - When finished, write {out}/result.json: {{\"happened\": true, \"summary\": \"…\", \"screenshots\": [{{\"file\": \"…\", \"title\": \"…\", \"caption\": \"…\"}}]}}.\n\
+         - Stop the services that you started."
+    )
+}
+
+/// A permission rule that lets Claude write its documents without asking.
+fn edit_rule(dir: &Path) -> String {
+    let mut path = dir.to_string_lossy().replace('\\', "/");
+    // "C:/x" is written "//c/x" in a rule, and "/x" is written "//x".
+    if path.as_bytes().get(1) == Some(&b':') {
+        path = format!("/{}{}", path[..1].to_lowercase(), &path[2..]);
+    }
+    format!("Edit(/{path}/**)")
+}
+
 /// How to open a workflow step in a terminal. Pushing is left to Safa's own
 /// button: Claude Code is told not to push, and Codex's sandbox has no network.
-pub fn step(ai: &str, tools: &BTreeMap<String, String>, prompt: &str) -> Result<Launch, String> {
+pub fn step(ai: &str, tools: &BTreeMap<String, String>, prompt: &str, run: &Run) -> Result<Launch, String> {
     let program = program(ai, tools)?;
-    let prompt = format!("{}\n\nCommit your work when it is ready. Do not push, open pull requests or post messages: I do that in Safa.", prompt.trim());
+    let prompt = format!("{}\n\n{}", prompt.trim(), additions(run));
     if prompt.starts_with('-') {
         return Err("A prompt cannot start with a dash.".into());
     }
@@ -65,10 +107,16 @@ pub fn step(ai: &str, tools: &BTreeMap<String, String>, prompt: &str) -> Result<
     if ext == "cmd" || ext == "bat" {
         return Err("Safa needs the version of this program that is installed with its own installer, not with npm.".into());
     }
+    let output = run.output.to_string_lossy().into_owned();
     let args = if ai == "codex" {
-        vec!["--sandbox".into(), "workspace-write".into(), prompt]
+        vec!["--sandbox".into(), "workspace-write".into(), "--add-dir".into(), output, prompt]
     } else {
-        vec![prompt, "--disallowedTools".into(), "Bash(git push),Bash(git push *)".into()]
+        let mut args = vec![prompt, "--disallowedTools".into(), "Bash(git push),Bash(git push *)".into()];
+        args.extend(["--session-id".into(), run.id.into(), "--add-dir".into(), output, "--allowedTools".into(), edit_rule(run.output)]);
+        if run.chrome {
+            args.push("--chrome".into());
+        }
+        args
     };
     Ok(Launch { program, args })
 }
@@ -91,18 +139,29 @@ mod tests {
         [("claude".to_string(), p.to_string()), ("codex".to_string(), p.to_string())].into()
     }
 
+    fn run() -> Run<'static> {
+        Run { id: "0b0e7a3e-0000-4000-8000-000000000000", output: Path::new("/data/out"), reproduce: false, chrome: false }
+    }
+
     #[test]
     fn a_step_never_pushes() {
-        let l = step("claude", &tools("/bin/claude"), " Fix PAY-1; $(rm x) ").unwrap();
+        let l = step("claude", &tools("/bin/claude"), " Fix PAY-1; $(rm x) ", &run()).unwrap();
         assert!(l.args[0].starts_with("Fix PAY-1; $(rm x)\n"), "the prompt is one argument");
+        assert!(l.args[0].ends_with("in /data/out."));
         assert!(l.args[2].contains("git push"));
-        assert_eq!(step("codex", &tools("/bin/codex"), "Fix").unwrap().args[1], "workspace-write");
+        assert_eq!(l.args[3..], ["--session-id", run().id, "--add-dir", "/data/out", "--allowedTools", "Edit(//data/out/**)"]);
+        let codex = step("codex", &tools("/bin/codex"), "Fix", &run()).unwrap();
+        assert_eq!(codex.args[..4], ["--sandbox", "workspace-write", "--add-dir", "/data/out"]);
+        let repro = step("claude", &tools("/bin/claude"), "Reproduce it", &Run { reproduce: true, chrome: true, ..run() }).unwrap();
+        assert!(repro.args[0].contains("result.json") && !repro.args[0].contains("Commit your work"));
+        assert_eq!(repro.args.last().unwrap(), "--chrome");
+        assert_eq!(edit_rule(Path::new("C:\\Users\\q\\out")), "Edit(//c/Users/q/out/**)");
     }
 
     #[test]
     fn risky_starts_are_refused() {
-        assert!(step("claude", &tools("/bin/claude"), "--dangerously-skip-permissions").is_err());
-        assert!(step("claude", &tools("C:/npm/claude.CMD"), "Fix").is_err());
-        assert!(step("claude", &BTreeMap::new(), "Fix").unwrap_err().contains("not found"));
+        assert!(step("claude", &tools("/bin/claude"), "--dangerously-skip-permissions", &run()).is_err());
+        assert!(step("claude", &tools("C:/npm/claude.CMD"), "Fix", &run()).is_err());
+        assert!(step("claude", &BTreeMap::new(), "Fix", &run()).unwrap_err().contains("not found"));
     }
 }

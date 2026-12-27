@@ -51,6 +51,7 @@ export function start(port) {
     if (jira === "myself") return me;
     if (jira === "search/jql") return { issues };
     const [, key, , rest] = jira?.match(/^issue\/([A-Z]+-\d+)(\/(.+))?$/) ?? [];
+    if (rest === "attachments") return [{ id: "1" }];
     if (rest === "comment") return body ? { id: "1" } : { comments: comments[key] ?? [] };
     if (rest === "transitions") return { transitions: [{ id: "31", name: "Done" }] };
     if (key) return issues.find((i) => i.key === key);
@@ -73,7 +74,9 @@ export function start(port) {
     req.on("data", (d) => (raw += d));
     req.on("end", () => {
       const url = new URL(req.url, "http://x");
-      const result = req.headers.authorization ? answer(url.pathname, url.searchParams, raw ? JSON.parse(raw) : undefined) : undefined;
+      // Attachments are sent as a form, not as JSON.
+      const body = !raw ? undefined : req.headers["content-type"]?.startsWith("application/json") ? JSON.parse(raw) : { form: true };
+      const result = req.headers.authorization ? answer(url.pathname, url.searchParams, body) : undefined;
       res.writeHead(result ? 200 : req.headers.authorization ? 404 : 401, { "Content-Type": "application/json" });
       res.end(JSON.stringify(result ?? {}));
     });

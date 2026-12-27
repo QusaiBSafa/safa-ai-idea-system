@@ -1,7 +1,9 @@
 mod files;
 mod git;
 mod service;
+mod sessions;
 mod settings;
+mod skills;
 mod term;
 mod tools;
 
@@ -35,6 +37,10 @@ struct Safa {
 }
 
 impl Safa {
+    fn sessions(&self) -> PathBuf {
+        self.dir.join("sessions")
+    }
+
     fn configure(&self) -> Result<Value, String> {
         let params = json!({
             "settings": *self.settings.lock().unwrap(),
@@ -97,8 +103,8 @@ fn boot(safa: State<Safa>) -> Result<Boot, String> {
 }
 
 /// Requests that the window may send to the service as they are.
-const ALLOWED: [&str; 12] =
-    ["state", "sync", "tickets.refresh", "item.done", "item.snooze", "item.reply", "item.draft", "ticket.get", "ticket.comment", "ticket.move", "workflow.suggest", "pr.create"];
+const ALLOWED: [&str; 14] =
+    ["state", "sync", "tickets.refresh", "reproduce.prompt", "skills.suggest", "item.done", "item.snooze", "item.reply", "item.draft", "ticket.get", "ticket.comment", "ticket.move", "workflow.suggest", "pr.create"];
 
 #[tauri::command(async)]
 fn service(safa: State<Safa>, method: String, params: Value) -> Result<Value, String> {
@@ -256,30 +262,52 @@ fn open_in_editor(app: AppHandle, safa: State<Safa>, path: String, file: String)
     app.opener().reveal_item_in_dir(full).map_err(|e| e.to_string())
 }
 
-/// Opens a terminal. `kind` is "shell", "step" (runs `prompt`) or "login".
+#[derive(Serialize)]
+struct Opened {
+    id: u32,
+    /// The record of a step, which holds its documents and errors.
+    session: Option<String>,
+}
+
+/// Opens a terminal. `kind` is "shell", "step" or "reproduce" (both run
+/// `prompt`), or "login".
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 fn term_open(
     app: AppHandle,
     safa: State<Safa>,
     kind: String,
     path: String,
     prompt: String,
+    ticket: String,
+    name: String,
     cols: u16,
     rows: u16,
     output: Channel<Response>,
-) -> Result<u32, String> {
+) -> Result<Opened, String> {
     let s = safa.settings.lock().unwrap().clone();
+    let is_step = kind == "step" || kind == "reproduce";
+    let mut session = None;
     let (dir, launch) = match kind.as_str() {
         "login" => (app.path().home_dir().map_err(|e| e.to_string())?, Some(tools::login(&s.ai, &safa.tools)?)),
-        "step" => (safa.folder(&path)?.0, Some(tools::step(&s.ai, &safa.tools, &prompt)?)),
+        "step" | "reproduce" => {
+            let dir = safa.folder(&path)?.0;
+            let (id, record) = sessions::create(&safa.sessions(), &ticket, &name, &path)?;
+            let reproduce = kind == "reproduce";
+            let run = tools::Run { id: &id, output: &record.join("output"), reproduce, chrome: reproduce && s.ai_auth == "plan" };
+            let launch = tools::step(&s.ai, &safa.tools, &prompt, &run).inspect_err(|_| drop(std::fs::remove_dir_all(&record)))?;
+            session = Some((id, record));
+            (dir, Some(launch))
+        }
         _ => (safa.folder(&path)?.0, None),
     };
     let secret = safa.secrets.lock().unwrap().get("ai").cloned();
-    let key = match (&secret, s.ai_auth.as_str(), kind.as_str()) {
-        (Some(k), "key", "step") => Some((if s.ai == "codex" { "CODEX_API_KEY" } else { "ANTHROPIC_API_KEY" }, k.as_str())),
+    let key = match (&secret, s.ai_auth.as_str(), is_step) {
+        (Some(k), "key", true) => Some((if s.ai == "codex" { "CODEX_API_KEY" } else { "ANTHROPIC_API_KEY" }, k.as_str())),
         _ => None,
     };
-    safa.terminals.open(
+    let record = session.as_ref().map(|(_, dir)| dir.clone());
+    let opened = safa.terminals.open(
         &dir,
         launch,
         &safa.path,
@@ -287,8 +315,63 @@ fn term_open(
         cols,
         rows,
         move |bytes| drop(output.send(Response::new(bytes))),
-        move |id, code| drop(app.emit("term-exit", json!({ "id": id, "code": code }))),
-    )
+        move |id, code| {
+            if let Some(record) = record {
+                sessions::ended(&record, code);
+            }
+            drop(app.emit("term-exit", json!({ "id": id, "code": code })))
+        },
+    );
+    match opened {
+        Ok(id) => Ok(Opened { id, session: session.map(|(id, _)| id) }),
+        Err(e) => {
+            if let Some((_, record)) = session {
+                let _ = std::fs::remove_dir_all(record);
+            }
+            Err(e)
+        }
+    }
+}
+
+#[tauri::command(async)]
+fn list_skills(app: AppHandle, safa: State<Safa>, path: String) -> Result<Vec<skills::Skill>, String> {
+    let (dir, repo) = safa.folder(&path)?;
+    Ok(skills::list(&dir, Path::new(&repo.path), &claude_dir(&app)?))
+}
+
+/// The user's Claude Code folder.
+fn claude_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    match std::env::var_os("CLAUDE_CONFIG_DIR") {
+        Some(dir) => Ok(dir.into()),
+        None => Ok(app.path().home_dir().map_err(|e| e.to_string())?.join(".claude")),
+    }
+}
+
+#[tauri::command(async)]
+fn list_outputs(safa: State<Safa>, ticket: String) -> Vec<sessions::Item> {
+    sessions::outputs(&safa.sessions(), &ticket)
+}
+
+#[tauri::command(async)]
+fn read_output(safa: State<Safa>, ticket: String, session: String, file: String) -> Result<String, String> {
+    sessions::read_output(&safa.sessions(), &ticket, &session, &file)
+}
+
+#[tauri::command(async)]
+fn session_report(safa: State<Safa>, ticket: String, session: String) -> Result<sessions::Report, String> {
+    sessions::report(&safa.sessions(), &ticket, &session)
+}
+
+#[tauri::command(async)]
+fn open_output_folder(app: AppHandle, safa: State<Safa>, ticket: String, session: String) -> Result<(), String> {
+    let dir = sessions::folder(&safa.sessions(), &ticket, &session)?.join("output");
+    app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn attach_output(safa: State<Safa>, ticket: String, session: String, file: String) -> Result<(), String> {
+    let path = sessions::output_file(&safa.sessions(), &ticket, &session, &file)?;
+    safa.service.call("ticket.attach", json!({ "key": ticket, "path": path })).map(drop)
 }
 
 #[tauri::command(async)]
@@ -356,6 +439,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         dir,
     };
     safa.configure()?;
+    sessions::tidy(&safa.sessions());
     app.manage(safa);
 
     // With a tray icon, closing the window keeps the scheduled checks running.
@@ -417,6 +501,12 @@ pub fn run() {
             read_file,
             find_symbols,
             open_in_editor,
+            list_skills,
+            list_outputs,
+            read_output,
+            session_report,
+            open_output_folder,
+            attach_output,
             term_open,
             term_write,
             term_resize,

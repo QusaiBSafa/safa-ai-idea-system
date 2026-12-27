@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -345,4 +347,17 @@ func toADF(text string) map[string]any {
 		paragraphs = append(paragraphs, map[string]any{"type": "paragraph", "content": content})
 	}
 	return map[string]any{"type": "doc", "version": 1, "content": paragraphs}
+}
+
+// attach adds a file of up to 10 MB to a ticket.
+func (j *jira) attach(ctx context.Context, key, file string) error {
+	info, err := os.Stat(file)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 10<<20 {
+		return errors.New("Safa can attach files of up to 10 MB.")
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	return j.api.upload(ctx, "/issue/"+url.PathEscape(key)+"/attachments", filepath.Base(file), data)
 }

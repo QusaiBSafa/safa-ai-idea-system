@@ -8,7 +8,7 @@ import { inOrder } from "./logic";
 
 // Terminals live here, outside React, so they keep running while the user
 // looks at another ticket.
-export type Session = { key: number; path: string; label: string; id?: number; closed?: boolean; term: Terminal; fit: FitAddon; el: HTMLDivElement };
+export type Session = { key: number; path: string; label: string; id?: number; ticket?: string; record?: string; closed?: boolean; term: Terminal; fit: FitAddon; el: HTMLDivElement };
 
 let sessions: Session[] = [];
 let count = 0;
@@ -37,7 +37,8 @@ export function listenForExits() {
   });
 }
 
-export async function openTerminal(kind: "shell" | "step" | "login", path: string, label: string, prompt = ""): Promise<number> {
+/** `ticket` names the ticket of a step, so its documents are kept with it. */
+export async function openTerminal(kind: "shell" | "step" | "reproduce" | "login", path: string, label: string, prompt = "", ticket = ""): Promise<Session> {
   const term = new Terminal({
     fontFamily: "'IBM Plex Mono', Consolas, monospace",
     fontSize: 13,
@@ -52,12 +53,13 @@ export async function openTerminal(kind: "shell" | "step" | "login", path: strin
   const session: Session = { key: ++count, path, label, term, fit, el };
   const output = new Channel<ArrayBuffer>();
   output.onmessage = (data) => term.write(new Uint8Array(data));
-  const id = await invoke<number>("term_open", { kind, path, prompt, cols: 100, rows: 30, output });
-  session.id = id;
+  const opened = await invoke<{ id: number; session: string | null }>("term_open", { kind, path, prompt, ticket, name: label, cols: 100, rows: 30, output });
+  const { id } = opened;
+  Object.assign(session, { id, ticket, record: opened.session ?? undefined });
   term.onData(inOrder((text) => invoke("term_write", { id, text })));
   term.onResize(({ cols, rows }) => void invoke("term_resize", { id, cols, rows }));
   change([...sessions, session]);
-  return session.key;
+  return session;
 }
 
 export function closeTerminal(key: number) {

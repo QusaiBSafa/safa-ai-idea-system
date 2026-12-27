@@ -59,6 +59,11 @@ export type Settings = {
 export type Step = { name: string; prompt: string; done?: boolean };
 export type Work = {
   steps?: Step[];
+  /** The prompt that reproduces the issue, and the last session that ran it. */
+  reproduce?: string;
+  reproduceSession?: string;
+  /** Texts to send with skills, by skill name. */
+  skills?: Record<string, string>;
   path?: string;
   /** A closed worktree is kept on disk, but no longer listed as open. */
   closed?: boolean;
@@ -71,6 +76,13 @@ export type GitStatus = { branch: string; ahead: number; changed: number; pushed
 export type Changed = { path: string; old: string; kind: string; added: number; removed: number; binary: boolean };
 export type Against = "base" | "commit";
 export type Found = { path: string; line: number; text: string };
+export type Skill = { name: string; description: string; group: "repo" | "global" };
+export type Output = { session: string; file: string; kind: "shot" | "doc"; title: string; caption: string; from: string; at: number };
+export type Report = {
+  running: boolean;
+  progress: { done: boolean; text: string }[];
+  result: { happened: boolean; summary: string; screenshots: number } | null;
+};
 export type Boot = {
   settings: Settings;
   connected: ServiceName[];
@@ -105,5 +117,11 @@ export const api = {
   readFile: (path: string, file: string) => invoke<string>("read_file", { path, file }),
   findSymbols: (path: string, query: string) => invoke<Found[]>("find_symbols", { path, query }),
   openInEditor: (path: string, file: string) => invoke("open_in_editor", { path, file }),
+  listSkills: (path: string) => invoke<Skill[]>("list_skills", { path }),
+  listOutputs: (ticket: string) => invoke<Output[]>("list_outputs", { ticket }),
+  readOutput: (ticket: string, o: Output) => invoke<string>("read_output", { ticket, session: o.session, file: o.file }),
+  sessionReport: (ticket: string, session: string) => invoke<Report>("session_report", { ticket, session }),
+  openOutputFolder: (ticket: string, session: string) => invoke("open_output_folder", { ticket, session }),
+  attachOutput: (ticket: string, o: Output) => invoke("attach_output", { ticket, session: o.session, file: o.file }),
   openLink: (url: string) => invoke("open_link", { url }),
 };

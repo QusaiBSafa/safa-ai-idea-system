@@ -134,3 +134,7 @@ export function inOrder(send: (text: string) => Promise<unknown>) {
     busy = false;
   };
 }
+
+/** What a skill is sent until the user or the AI writes something better. */
+export const skillPrompt = (t: Ticket, description: string) =>
+  `For ${t.key} (${t.title})${description.trim() ? `: ${description.replace(/\s+/g, " ").trim().slice(0, 600)}` : ""}`;

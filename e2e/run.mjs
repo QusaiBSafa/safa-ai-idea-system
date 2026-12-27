@@ -22,6 +22,8 @@ sh("git", ["init", "-q", "--bare", "-b", "main", "server/acme/payments-api.git"]
 for (const [k, v] of [["user.name", "Test"], ["user.email", "test@example.test"], ["core.sshCommand", ssh], ["init.defaultBranch", "main"], ["commit.gpgsign", "false"]]) sh("git", ["config", "--global", k, v]);
 sh("git", ["init", "-q", repo]);
 writeFileSync(join(repo, "keys.go"), "package keys\n");
+mkdirSync(join(repo, ".claude/skills/run-app"), { recursive: true });
+writeFileSync(join(repo, ".claude/skills/run-app/SKILL.md"), "---\nname: run-app\ndescription: Start the services and the web app.\n---\n");
 sh("git", ["remote", "add", "origin", "git@bitbucket.org:acme/payments-api.git"], repo);
 sh("git", ["add", "."], repo);
 sh("git", ["commit", "-q", "-m", "First"], repo);
@@ -32,11 +34,29 @@ const bin = join(home, "bin");
 mkdirSync(bin);
 writeFileSync(join(bin, "claude"), `#!/bin/sh
 if [ "$1" = "-p" ]; then
-  if grep -q "Suggest a workflow"; then echo '[{"name":"Plan the expiry warning","prompt":"Read keys.go for PAY-493."},{"name":"Send the email","prompt":"Write PAY-493."}]'
-  else echo "I suggest 72 hours, with longer gaps after the first few tries."; fi
+  asked=$(cat)
+  case "$asked" in
+    *"Suggest a workflow"*) echo '[{"name":"Plan the expiry warning","prompt":"Read keys.go for PAY-493."},{"name":"Send the email","prompt":"Write PAY-493."}]' ;;
+    *"to reproduce the issue"*) echo 'Reproduce PAY-493 (Warn before an API key expires). Do not change any code.' ;;
+    *) echo "I suggest 72 hours, with longer gaps after the first few tries." ;;
+  esac
   exit 0
 fi
 echo "Working on: $1" | head -1
+prompt=$1
+out=
+while [ $# -gt 0 ]; do
+  [ "$1" = "--add-dir" ] && out=$2
+  shift
+done
+printf '# Plan for the expiry warning\\n\\n1. Email the owner **14 days** before.\\n' > "$out/plan.md"
+case "$prompt" in
+  *result.json*)
+    printf 'done: The api service is running\\n' > "$out/progress.md"
+    cp ${resolve("src-tauri/icons/icon.png")} "$out/key-page.png"
+    echo '{"happened":true,"summary":"No warning is sent before a key expires.","screenshots":[{"file":"key-page.png","title":"Key page","caption":"The key expires tomorrow."}]}' > "$out/result.json"
+    sleep 600 ;;
+esac
 printf 'package keys\\n\\nconst WarnDays = 14\\n' > keys.go
 git add keys.go && git commit -q -m "Warn 14 days before a key expires" && echo "Committed."
 `);
@@ -184,16 +204,35 @@ try {
   await press("Work");
   assert.equal(await js(`return document.querySelectorAll(".term-tabs span").length`), 2, "terminals survive a change of view");
 
+  // Skills, reproducing the issue, and what the sessions made.
+  await press("Skills");
+  await see("/run-app");
+  await shot("10-skills");
+  await press("Steps");
+  await press("Reproduce the issue");
+  await see("The issue happened", 20);
+  await shot("11-reproduced");
+  await press("See 1 screenshot");
+  await see("The key expires tomorrow.");
+  await shot("12-output");
+  await press("Add to Jira ticket");
+  await see("Added to PAY-493");
+  assert.ok(sent.some((s) => s.path.endsWith("/issue/PAY-493/attachments")), "the screenshot goes to Jira");
+  await press("Plan for the expiry warning");
+  await see("Email the owner 14 days before.");
+  await shot("13-document");
+  await press("Work");
+
   // Close the worktree, and open it again.
   await press("Close worktree");
   await see("Close the worktree for PAY-493?");
-  await shot("10-close");
+  await shot("14-close");
   await press("Close worktree", "dialog");
   await see("The worktree for PAY-493 is closed.");
   await see("Closed 1");
   await press("Refresh");
   await see("Updated just now.");
-  await shot("11-closed");
+  await shot("15-closed");
   await press("Reopen", ".toast");
   await see("Pull request #330");
   assert.equal(readFileSync(join(tree, "keys.go"), "utf8").includes("WarnDays"), true, "closing keeps the folder");

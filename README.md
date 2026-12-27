@@ -12,6 +12,8 @@ A desktop app for Linux, Windows and macOS that shows what needs you across Slac
 - **Worktrees and terminals:** one button makes a worktree for a ticket and switches to it. Each ticket can have several terminals. A finished worktree can be closed, and reopened later.
 - **Workflows:** suggests the steps to finish a ticket, and runs each step in Claude Code or Codex.
 - **Changes and files:** shows what a ticket changed, one file at a time, and lets you read the worktree and find a class or function.
+- **Skills:** lists the skills and commands of the repository and your own, each with a prompt for the ticket.
+- **Reproduce and output:** writes a prompt that reproduces a ticket's issue in the running app, and keeps the plans and screenshots that Claude makes. You can add them to the Jira ticket.
 - **Pull requests:** shows what will be pushed, then pushes and opens the pull request when you say so.
 
 ## Run it

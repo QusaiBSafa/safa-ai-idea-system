@@ -226,15 +226,15 @@ tbody tr.fresh { background: var(--blue-soft); }
 .right dd { margin-left: auto; text-align: right; }
 .right .why { margin: 0 0 10px; padding: 12px 14px; }
 .workflow { display: grid; gap: 12px; }
-.workflow li { border-top: 1px solid var(--line); }
-.workflow li > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0; border: 0; background: none; text-align: left; font-weight: 500; }
+.workflow ol li { border-top: 1px solid var(--line); }
+.workflow ol li > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0; border: 0; background: none; text-align: left; font-weight: 500; }
 .workflow .now > button { font-weight: 600; }
-.workflow li small { margin-left: auto; font-weight: 500; color: var(--blue); white-space: nowrap; }
+.workflow ol li small { margin-left: auto; font-weight: 500; color: var(--blue); white-space: nowrap; }
 .workflow .done small { color: var(--quiet); }
 .workflow i { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; border: 1.5px solid #8c9ca4; border-radius: 50%; font-size: 12px; font-style: normal; }
 .workflow .now i { border-color: var(--blue); background: var(--blue); color: #fff; }
 .workflow .done i { border-color: var(--ink); background: var(--ink); color: #fff; }
-.workflow li > div { display: grid; gap: 10px; padding-bottom: 14px; }
+.workflow ol li > div { display: grid; gap: 10px; padding-bottom: 14px; }
 .workflow .quiet { font-size: 13px; }
 
 /* Changes and Files */
@@ -250,6 +250,7 @@ tbody tr.fresh { background: var(--blue-soft); }
 .row-button:hover, .row-button[aria-pressed="true"] { background: var(--blue-soft); }
 .row-button > span { display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .row-button b { font: 600 13px/1.5 var(--mono); }
+.row-button.plain b { font: 600 14px/1.45 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
 .row-button small { font-family: var(--mono); font-size: 12px; }
 .view > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 54px; padding: 8px 20px; border-bottom: 1px solid var(--line); }
 .view > header > b { flex: 1 1 260px; font: 600 13px/1.4 var(--mono); overflow-wrap: anywhere; }
@@ -275,6 +276,39 @@ tbody tr.fresh { background: var(--blue-soft); }
 .side-list button { display: flex; flex-wrap: wrap; gap: 0 8px; width: 100%; padding: 5px 8px; border: 0; border-radius: 4px; background: none; text-align: left; overflow-wrap: anywhere; }
 .side-list button:hover, .side-list button[aria-pressed="true"] { background: var(--blue-soft); }
 .side-list button code { font-weight: 500; }
+
+/* Skills and Reproduce */
+.workflow .btn.fit, .stack > .btn { justify-self: start; }
+.stack { display: grid; gap: 10px; }
+.stack h3 { margin: 0; font-size: 14px; }
+.skills ul { margin-top: 4px; }
+.skills li { border-top: 1px solid var(--line); padding: 4px 0; }
+.skill-row { display: flex; align-items: center; gap: 8px; }
+.skill-row > button:first-child { flex: 1; min-width: 0; display: grid; padding: 4px 0; border: 0; background: none; text-align: left; }
+.skill-row code { font-weight: 600; color: var(--blue); overflow-wrap: anywhere; }
+.skill-row small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.skills li > .stack { padding: 6px 0 10px; }
+.panel-box { display: grid; gap: 8px; padding: 12px 14px; border-radius: 8px; background: var(--ground); }
+.panel-box.busy { background: var(--blue-soft); }
+.panel-box li { display: flex; align-items: center; gap: 7px; }
+.panel-box li i { flex: none; width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; background: var(--blue); }
+.reproduce > .line h2 { font-size: 18px; }
+
+/* Output */
+.list h2 { padding: 18px 20px 8px; }
+.shot-row img { width: 100%; max-height: 130px; object-fit: cover; object-position: top; border: 1px solid var(--edge); border-radius: 6px; }
+.preview { display: flex; flex-direction: column; gap: 16px; padding: 20px 28px 28px; overflow: auto; }
+.preview > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.preview > header > div { flex: 1 1 260px; }
+.preview h2 { font-size: 20px; }
+.preview img.full { max-width: 100%; align-self: flex-start; border: 1px solid var(--edge); border-radius: 6px; }
+.preview article { max-width: 70ch; display: grid; gap: 8px; font-size: 15px; overflow-wrap: anywhere; }
+.preview article h1 { font-size: 20px; }
+.preview article h2 { margin-top: 10px; font-size: 17px; }
+.preview article h3 { margin: 10px 0 0; font-size: 16px; }
+.preview article ul { padding-left: 20px; list-style: disc; }
+.preview article ol { padding-left: 22px; list-style: decimal; }
+.preview article pre { padding: 12px 14px; overflow: auto; border-radius: 8px; background: var(--ground); }
 
 /* Dialogs */
 .dialog { width: min(1000px, 92vw); max-height: 88vh; padding: 0; border: 0; border-radius: 10px; color: var(--ink); box-shadow: 0 20px 60px rgb(20 33 43 / 35%); }

@@ -120,9 +120,7 @@ fn exists(repo: &Path, name: &str) -> bool {
 pub fn create_worktree(repo: &Path, ticket: &str, base: &str, branch: &str) -> Result<Worktree, String> {
     check_branch(repo, branch)?;
     check_branch(repo, base)?;
-    if ticket.is_empty() || !ticket.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        return Err("That ticket key is not valid.".into());
-    }
+    crate::sessions::check_ticket(ticket)?;
     if let Some(w) = worktrees(repo)?.into_iter().find(|w| w.branch == branch) {
         return Err(format!("That branch is already open in {}.", w.path));
     }

@@ -43,6 +43,8 @@ type params struct {
 	Base        string   `json:"base"`
 	Settings    Settings `json:"settings"`
 	Secret      string   `json:"secret"`
+	Path        string   `json:"path"`
+	Skills      []Skill  `json:"skills"`
 }
 
 func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (any, error) {
@@ -106,6 +108,29 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 		return true, j.comment(ctx, p.Key, p.Text)
 	case "ticket.move":
 		return true, j.move(ctx, p.Key, p.Transition)
+	case "ticket.attach": // not for the window: it takes a file path
+		return true, j.attach(ctx, p.Key, p.Path)
+	case "reproduce.prompt", "skills.suggest":
+		r, err := a.repo(p.Repo)
+		if err != nil {
+			return nil, err
+		}
+		t, err := j.detail(ctx, p.Key)
+		if err != nil {
+			return nil, err
+		}
+		if method == "reproduce.prompt" {
+			answer, err := a.ask(ctx, cfg, r.Path, reproducePrompt(t), true)
+			if err != nil {
+				return nil, err
+			}
+			return parsePrompt(answer)
+		}
+		answer, err := a.ask(ctx, cfg, r.Path, skillsPrompt(t, p.Skills), true)
+		if err != nil {
+			return nil, err
+		}
+		return parseSkillTexts(answer, p.Skills)
 	case "workflow.suggest":
 		r, err := a.repo(p.Repo)
 		if err != nil {

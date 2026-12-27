@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, service, type Against, type Changed, type GitStatus, type PullRequest, type Step, type Ticket, type TicketDetail, type Worktree } from "./api";
+import { api, service, type Against, type Changed, type GitStatus, type Output as Made, type PullRequest, type Step, type Ticket, type TicketDetail, type Worktree } from "./api";
 import { Said } from "./CatchUp";
 import { Changes } from "./Changes";
 import { CloseDialog, ClosedNotice } from "./closing";
 import { Files, type Spot } from "./Files";
+import { Output } from "./Output";
+import { Reproduce } from "./Reproduce";
+import { Skills } from "./Skills";
 import { branchName, openTree, prFor, repoOf, standardSteps, withComments } from "./logic";
 import { openTerminal } from "./terminals";
-import { Action, Dialog, Icon, Terminals, usePoll, useSafa } from "./ui";
+import { Action, Choice, Dialog, Icon, Terminals, usePoll, useSafa } from "./ui";
 
-type Tab = "work" | "changes" | "files";
+type Tab = "work" | "changes" | "files" | "output";
 const tabs: [Tab, string][] = [
   ["work", "Work"],
   ["changes", "Changes"],
   ["files", "Files"],
+  ["output", "Output"],
 ];
 
 export function TicketScreen({ id }: { id: string }) {
@@ -39,6 +43,9 @@ export function TicketScreen({ id }: { id: string }) {
     [of],
   );
   const changed = changes?.of === of ? changes.files : undefined;
+  const [made, setMade] = useState<Made[]>([]);
+  usePoll(() => api.listOutputs(id).then(setMade, () => setMade([])), 5, [id]);
+  const [shown, setShown] = useState("");
 
   if (!ticket)
     return (
@@ -56,7 +63,7 @@ export function TicketScreen({ id }: { id: string }) {
   const start = (step: Step) =>
     run(async () => {
       if (!here || here.main) throw new Error("Create a worktree first. Steps run there, so your main folder stays as it is.");
-      await openTerminal("step", here.path, step.name, withComments(step.prompt, /answer|comment|feedback/i.test(step.name) ? pr : undefined));
+      await openTerminal("step", here.path, step.name, withComments(step.prompt, /answer|comment|feedback/i.test(step.name) ? pr : undefined), id);
     });
 
   return (
@@ -88,6 +95,7 @@ export function TicketScreen({ id }: { id: string }) {
             <button key={name} type="button" aria-pressed={tab === name} onClick={() => setTab(name)}>
               {label}
               {name === "changes" && !!changed?.length && <span className="count">{changed.length}</span>}
+              {name === "output" && !!made.length && <span className="count">{made.length}</span>}
             </button>
           ))}
         </div>
@@ -118,7 +126,16 @@ export function TicketScreen({ id }: { id: string }) {
         </section>
         <section className="right">
           {pr && <PullPanel pr={pr} />}
-          <Workflow ticket={ticket} repo={here?.repo ?? repo} start={start} />
+          <Reproduce
+            ticket={ticket}
+            repo={here?.repo ?? repo}
+            tree={here}
+            showOutput={(session) => {
+              setShown(session);
+              setTab("output");
+            }}
+          />
+          <Workflow ticket={ticket} repo={here?.repo ?? repo} path={place} start={start} />
         </section>
       </div>
       {here && tab === "changes" && (
@@ -134,6 +151,7 @@ export function TicketScreen({ id }: { id: string }) {
           }}
         />
       )}
+      {here && tab === "output" && <Output ticket={id} items={made} first={shown} />}
       {here && tab === "files" && <Files key={here.path} tree={here} changed={changed ?? []} spot={spot} setSpot={setSpot} />}
     </>
   );
@@ -483,31 +501,37 @@ function PullPanel({ pr }: { pr: PullRequest }) {
   );
 }
 
-function Workflow({ ticket, repo, start }: { ticket: Ticket; repo: string; start: (s: Step) => void }) {
+function Workflow({ ticket, repo, path, start }: { ticket: Ticket; repo: string; path: string; start: (s: Step) => Promise<unknown> | void }) {
   const { work, saveWork, run, settings } = useSafa();
   const steps = work[ticket.key]?.steps ?? standardSteps(ticket);
   const now = steps.findIndex((s) => !s.done);
   const [open, setOpen] = useState(now);
+  const [view, setView] = useState<"steps" | "skills">("steps");
   const ai = settings.ai === "codex" ? "ChatGPT" : "Claude";
   const set = (i: number, change: Partial<Step>) => saveWork(ticket.key, { steps: steps.map((s, j) => (j === i ? { ...s, ...change } : s)) });
   return (
     <div className="workflow">
       <div className="line">
         <h2>Suggested workflow</h2>
-        <Action
-          kind="small end"
-          busy={`${ai} is reading…`}
-          disabled={!repo}
-          onClick={() =>
-            run(async () => {
-              saveWork(ticket.key, { steps: await service<Step[]>("workflow.suggest", { key: ticket.key, repo }) });
-              setOpen(0);
-            })
-          }
-        >
-          Fit to this ticket
-        </Action>
+        <Choice label="Show" value={view} onChange={setView} options={[["steps", "Steps"], ["skills", "Skills"]]} />
       </div>
+      {view === "skills" ? (
+        <Skills ticket={ticket} repo={repo} path={path} start={start} />
+      ) : (
+        <>
+      <Action
+        kind="small fit"
+        busy={`${ai} is reading…`}
+        disabled={!repo}
+        onClick={() =>
+          run(async () => {
+            saveWork(ticket.key, { steps: await service<Step[]>("workflow.suggest", { key: ticket.key, repo }) });
+            setOpen(0);
+          })
+        }
+      >
+        Fit to this ticket
+      </Action>
       <ol>
         {steps.map((s, i) => (
           <li key={i} className={s.done ? "done" : i === now ? "now" : ""}>
@@ -540,6 +564,8 @@ function Workflow({ ticket, repo, start }: { ticket: Ticket; repo: string; start
           </li>
         ))}
       </ol>
+        </>
+      )}
       <p className="quiet">Safa asks you before it pushes code, opens a pull request or posts to Jira or Slack.</p>
     </div>
   );

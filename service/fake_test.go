@@ -19,6 +19,8 @@ type fake struct {
 	mu    sync.Mutex
 	posts map[string]map[string]any
 	down  map[string]bool
+	// File uploads: the token header, the file name and its text.
+	uploads map[string]string
 }
 
 func iso(ago time.Duration) string {
@@ -28,7 +30,7 @@ func rfc(ago time.Duration) string { return time.Now().Add(-ago).UTC().Format(ti
 func ts(ago time.Duration) string  { return fmt.Sprintf("%d.000100", time.Now().Add(-ago).Unix()) }
 
 func newFake(t *testing.T) *fake {
-	f := &fake{posts: map[string]map[string]any{}, down: map[string]bool{}}
+	f := &fake{posts: map[string]map[string]any{}, down: map[string]bool{}, uploads: map[string]string{}}
 	para := func(parts ...string) string {
 		return `{"type":"doc","content":[{"type":"paragraph","content":[` + strings.Join(parts, ",") + `]}]}`
 	}
@@ -108,6 +110,17 @@ func newFake(t *testing.T) *fake {
 		okAuth := r.Header.Get("Authorization") == "Bearer tok-"+service || (isBasic && user == "me@acme.test" && pass == "tok-"+service)
 		if !okAuth {
 			http.Error(w, "no", 401)
+			return
+		}
+		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/attachments") {
+			file, head, err := r.FormFile("file")
+			if err != nil {
+				http.Error(w, "no file", 400)
+				return
+			}
+			text, _ := io.ReadAll(file)
+			f.uploads[r.URL.Path] = r.Header.Get("X-Atlassian-Token") + " " + head.Filename + " " + string(text)
+			io.WriteString(w, `[]`)
 			return
 		}
 		if r.Method == "POST" {

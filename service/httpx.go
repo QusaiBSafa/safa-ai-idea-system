@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -97,8 +98,40 @@ func (a *api) post(ctx context.Context, path string, body, out any) error {
 	return a.do(ctx, http.MethodPost, path, nil, body, out)
 }
 
-// do accepts a path, or a full URL on the same server (for "next page" links).
+// upload sends one file as a form, as Jira wants attachments.
+func (a *api) upload(ctx context.Context, path, name string, data []byte) error {
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormFile("file", name)
+	if err != nil {
+		return err
+	}
+	part.Write(data)
+	if err := form.Close(); err != nil {
+		return err
+	}
+	headers := map[string]string{"Content-Type": form.FormDataContentType(), "X-Atlassian-Token": "no-check"}
+	return a.send(ctx, http.MethodPost, path, nil, body.Bytes(), headers, nil)
+}
+
+// do sends and receives JSON.
 func (a *api) do(ctx context.Context, method, path string, q url.Values, body, out any) error {
+	var payload []byte
+	headers := map[string]string{}
+	if body != nil {
+		var err error
+		if payload, err = json.Marshal(body); err != nil {
+			return err
+		}
+		headers["Content-Type"] = "application/json; charset=utf-8"
+	}
+	return a.send(ctx, method, path, q, payload, headers, out)
+}
+
+// send accepts a path, or a full URL on the same server (for "next page"
+// links). The headers are set last, so they win over the usual ones. An answer
+// is read as JSON, unless out is a *[]byte.
+func (a *api) send(ctx context.Context, method, path string, q url.Values, payload []byte, headers map[string]string, out any) error {
 	target := a.base.String() + path
 	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
 		u, err := url.Parse(path)
@@ -110,13 +143,6 @@ func (a *api) do(ctx context.Context, method, path string, q url.Values, body, o
 	if len(q) > 0 {
 		target += "?" + q.Encode()
 	}
-	var payload []byte
-	if body != nil {
-		var err error
-		if payload, err = json.Marshal(body); err != nil {
-			return err
-		}
-	}
 	for try := 0; ; try++ {
 		req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(payload))
 		if err != nil {
@@ -124,10 +150,10 @@ func (a *api) do(ctx context.Context, method, path string, q url.Values, body, o
 		}
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("User-Agent", "Safa")
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json; charset=utf-8")
-		}
 		a.auth(req)
+		for name, value := range headers {
+			req.Header.Set(name, value)
+		}
 		res, err := a.client.Do(req)
 		if err != nil {
 			var ue *url.Error
@@ -153,6 +179,10 @@ func (a *api) do(ctx context.Context, method, path string, q url.Values, body, o
 		}
 		if res.StatusCode >= 300 {
 			return &statusError{res.StatusCode, string(data)}
+		}
+		if raw, ok := out.(*[]byte); ok {
+			*raw = data
+			return nil
 		}
 		if out == nil || len(data) == 0 {
 			return nil

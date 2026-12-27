@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Item, PullRequest, Ticket, Worktree } from "./api";
-import { ago, branchName, checkText, headline, inOrder, namesTicket, nextFor, openTree, prFor, prLabel, standardSteps, withComments, worktreeFor } from "./logic";
+import { ago, branchName, checkText, headline, inOrder, namesTicket, nextFor, openTree, prFor, prLabel, skillPrompt, standardSteps, withComments, worktreeFor } from "./logic";
 
 const ticket: Ticket = { key: "PAY-48", title: "Warn: an API key expires soon, für alle!", status: "To do", category: "new", url: "", updated: "" };
 const pr: PullRequest = {
@@ -79,4 +79,9 @@ test("a closed worktree is not an open one", () => {
   expect(openTree([tree], "PAY-48", { path: "/w", closed: false })).toBe(tree);
   // The folder was deleted when it was closed.
   expect(openTree([], "PAY-48", { path: "/w" })).toBeUndefined();
+});
+
+test("the first text for a skill names the ticket", () => {
+  expect(skillPrompt(ticket, "Email\nthe owner.")).toBe(`For PAY-48 (${ticket.title}): Email the owner.`);
+  expect(skillPrompt(ticket, "")).toBe(`For PAY-48 (${ticket.title})`);
 });
