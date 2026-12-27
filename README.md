@@ -59,3 +59,7 @@ npm test                                          # screens
 cargo test --manifest-path src-tauri/Cargo.toml   # window
 npm run tauri -- build --debug --no-bundle && npm run e2e   # whole app, Linux only
 ```
+
+## License
+
+[MIT](LICENSE)
