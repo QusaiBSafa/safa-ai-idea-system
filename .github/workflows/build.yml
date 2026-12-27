@@ -56,8 +56,14 @@ jobs:
       - name: Test the window
         if: matrix.test
         run: cargo test --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }}
+      # A higher version for each build, so that installing it upgrades the one before.
       - name: Build the installers
-        run: npm run tauri -- build --target ${{ matrix.target }}
+        shell: bash
+        run: |
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then v=${GITHUB_REF_NAME#v}
+          else v=$(node -p "require('./src-tauri/tauri.conf.json').version.replace(/[0-9]+$/, process.env.GITHUB_RUN_NUMBER)"); fi
+          echo "{\"version\":\"$v\"}" > version.json
+          npm run tauri -- build --target ${{ matrix.target }} --config version.json
       - name: Save the installers
         id: save
         continue-on-error: true
