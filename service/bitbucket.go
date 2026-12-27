@@ -95,6 +95,9 @@ func (b *bitbucket) pulls(ctx context.Context, repo string) ([]PullRequest, erro
 	return out, nil
 }
 
+// asked has nothing to add: Bitbucket lists each reviewer until they answer.
+func (b *bitbucket) asked(context.Context, string, []PullRequest) error { return nil }
+
 func (b *bitbucket) convert(repo string, p bbPull) PullRequest {
 	pr := PullRequest{
 		Host: "bitbucket", Repo: repo, Number: p.ID, Title: p.Title, URL: p.Links.HTML.Href, Branch: p.Source.Branch.Name,

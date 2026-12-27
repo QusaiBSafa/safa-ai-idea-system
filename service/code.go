@@ -13,6 +13,9 @@ import (
 type codeHost interface {
 	whoami(ctx context.Context) (string, error)
 	pulls(ctx context.Context, repo string) ([]PullRequest, error)
+	// asked marks the open pull requests that wait for you but that the list
+	// does not show as such.
+	asked(ctx context.Context, repo string, prs []PullRequest) error
 	details(ctx context.Context, pr *PullRequest) error
 	create(ctx context.Context, repo, title, description, branch, base string) (string, error)
 	// head is the latest commit of a pull request, and diff what it changes.

@@ -59,6 +59,7 @@ Safa works with Jira Cloud. Atlassian tokens last one year at most.
    - `read:repository:bitbucket`
    - `read:pullrequest:bitbucket`
    - `write:pullrequest:bitbucket`
+   - `read:workspace:bitbucket`, to find reviews in repositories that you have not added
 3. In Safa, enter your Atlassian email and the token.
 
 ## GitHub

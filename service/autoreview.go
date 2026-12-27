@@ -95,12 +95,12 @@ func (a *App) autoMark(fresh map[string]*sourceData) {
 	chosen := chosenRepos(a.cfg)
 	a.autoWaits()
 	for host, d := range fresh {
-		if d.Error != "" || (host != "github" && host != "bitbucket") || !connected(a.cfg, host) {
+		if (d.Error != "" && !d.Partial) || (host != "github" && host != "bitbucket") || !connected(a.cfg, host) {
 			continue
 		}
 		wanted := map[string]bool{}
 		for _, p := range d.PRs {
-			if p.State != "open" || !p.ReviewWanted {
+			if p.State != "open" || !p.ReviewWanted || p.Indirect {
 				continue
 			}
 			key := prKey(p)
@@ -111,12 +111,13 @@ func (a *App) autoMark(fresh map[string]*sourceData) {
 		}
 		// A request that is gone counts as new if it comes back.
 		for key := range a.data.AutoSeen {
-			if strings.HasPrefix(key, host+":") && !wanted[key] {
+			repo, _, _ := strings.Cut(strings.TrimPrefix(key, host+":"), "#")
+			if strings.HasPrefix(key, host+":") && !wanted[key] && !slices.Contains(d.Failed, repo) {
 				delete(a.data.AutoSeen, key)
 			}
 		}
 		for repo := range chosen {
-			if strings.HasPrefix(repo, host+":") {
+			if name, ok := strings.CutPrefix(repo, host+":"); ok && !slices.Contains(d.Failed, name) {
 				a.data.AutoReady[repo] = true
 			}
 		}
@@ -137,7 +138,7 @@ func (a *App) nextAuto() (PullRequest, AutoReview, bool) {
 		}
 		for _, p := range d.PRs {
 			repo := p.Host + ":" + p.Repo
-			if p.State != "open" || !p.ReviewWanted || !chosen[repo] || !a.data.AutoReady[repo] || a.data.AutoSeen[prKey(p)] || (p.Draft && s.SkipDrafts) {
+			if p.State != "open" || !p.ReviewWanted || p.Indirect || !chosen[repo] || !a.data.AutoReady[repo] || a.data.AutoSeen[prKey(p)] || (p.Draft && s.SkipDrafts) {
 				continue
 			}
 			if !found || p.Updated.Before(next.Updated) {

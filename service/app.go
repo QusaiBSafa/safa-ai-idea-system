@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -44,6 +45,9 @@ type sourceData struct {
 	Tickets []Ticket      `json:"tickets"`
 	PRs     []PullRequest `json:"prs"`
 	Error   string        `json:"error"`
+	// Some repositories answered and others did not.
+	Partial bool     `json:"-"`
+	Failed  []string `json:"-"` // the repositories that did not
 }
 
 type App struct {
@@ -213,8 +217,8 @@ func (a *App) sync(ctx context.Context) {
 	var mu sync.Mutex
 	for name, check := range map[string]func() *sourceData{
 		"slack":     func() *sourceData { return a.checkSlack(ctx, cfg, since, known) },
-		"bitbucket": func() *sourceData { return a.checkCode(ctx, cfg, "bitbucket", since, tickets, known) },
-		"github":    func() *sourceData { return a.checkCode(ctx, cfg, "github", since, tickets, known) },
+		"bitbucket": func() *sourceData { return a.checkCode(ctx, cfg, "bitbucket", since, tickets, known, old["bitbucket"]) },
+		"github":    func() *sourceData { return a.checkCode(ctx, cfg, "github", since, tickets, known, old["github"]) },
 	} {
 		if !connected(cfg, name) {
 			continue
@@ -235,7 +239,7 @@ func (a *App) sync(ctx context.Context) {
 		if !connected(a.cfg, name) {
 			continue
 		}
-		if prev := old[name]; d.Error != "" && prev != nil { // keep the last good answer
+		if prev := old[name]; d.Error != "" && !d.Partial && prev != nil { // keep the last good answer
 			d = &sourceData{Items: prev.Items, Tickets: prev.Tickets, PRs: prev.PRs, Error: d.Error}
 		}
 		a.data.BySource[name] = d
@@ -387,7 +391,7 @@ func (a *App) host(cfg Config, name string) (codeHost, error) {
 	return newBitbucket(a.endpoints.Bitbucket, cfg.Settings.Bitbucket.Email, cfg.Secrets.Bitbucket)
 }
 
-func (a *App) checkCode(ctx context.Context, cfg Config, name string, since time.Time, tickets []Ticket, known map[string]bool) *sourceData {
+func (a *App) checkCode(ctx context.Context, cfg Config, name string, since time.Time, tickets []Ticket, known map[string]bool, prev *sourceData) *sourceData {
 	h, err := a.host(cfg, name)
 	if err == nil {
 		_, err = h.whoami(ctx)
@@ -400,16 +404,54 @@ func (a *App) checkCode(ctx context.Context, cfg Config, name string, since time
 		mine[t.Key] = true
 	}
 	kept, done := []PullRequest{}, map[string]bool{}
+	problems, failed := []string{}, []string{}
+	lists := []repoList{}
 	for _, r := range cfg.Settings.Repos {
 		host, repo, ok := parseRemote(r.Remote)
-		if !ok || host != name || done[repo] {
+		if !ok || host != name || done[strings.ToLower(repo)] {
 			continue
 		}
-		done[repo] = true
+		done[strings.ToLower(repo)] = true
 		prs, err := h.pulls(ctx, repo)
-		if err != nil {
-			return &sourceData{Error: repo + ": " + err.Error()}
+		if err == nil {
+			err = h.asked(ctx, repo, prs)
+			lists = append(lists, repoList{repo: repo, prs: prs})
+			if err != nil {
+				problems = append(problems, repo+": "+err.Error())
+			}
+			continue
 		}
+		lists = append(lists, repoList{repo: repo, err: err})
+	}
+	// Bitbucket reviews are found without adding the repository.
+	if bb, ok := h.(*bitbucket); ok {
+		more, err := bb.elsewhere(ctx, done, a.now())
+		if err != nil {
+			problems = append(problems, err.Error())
+			if prev != nil { // keep what was found there before
+				for _, p := range prev.PRs {
+					if !done[strings.ToLower(p.Repo)] {
+						kept, failed = append(kept, p), append(failed, p.Repo)
+					}
+				}
+			}
+		}
+		lists = append(lists, more...)
+	}
+	for _, list := range lists {
+		repo, prs := list.repo, list.prs
+		if list.err != nil { // keep what is known of this one, and check the others
+			problems, failed = append(problems, repo+": "+list.err.Error()), append(failed, repo)
+			if prev != nil {
+				for _, p := range prev.PRs {
+					if p.Repo == repo {
+						kept = append(kept, p)
+					}
+				}
+			}
+			continue
+		}
+		var trouble error
 		for i := range prs {
 			p := &prs[i]
 			p.Tickets = ticketKeys(known, p.Branch, p.Title)
@@ -417,18 +459,24 @@ func (a *App) checkCode(ctx context.Context, cfg Config, name string, since time
 			a.mu.Lock()
 			reviewed := a.data.Reviews[prKey(*p)] != nil // so you can still answer it
 			a.mu.Unlock()
-			if !p.Mine && !p.ReviewWanted && !forTicket && !reviewed {
+			wanted := func() bool { return p.Mine || p.ReviewWanted || forTicket || reviewed }
+			if !wanted() {
 				continue
 			}
 			if p.State == "open" {
 				if err := h.details(ctx, p); err != nil {
-					return &sourceData{Error: repo + ": " + err.Error()}
+					trouble = fmt.Errorf("#%d: %w", p.Number, err)
 				}
 			}
-			kept = append(kept, *p)
+			if wanted() { // details may find that you answered
+				kept = append(kept, *p)
+			}
+		}
+		if trouble != nil {
+			problems = append(problems, repo+": "+trouble.Error())
 		}
 	}
-	return &sourceData{Items: prItems(kept, since), PRs: kept}
+	return &sourceData{Items: prItems(kept, since), PRs: kept, Error: clip(strings.Join(problems, " "), 500), Partial: len(problems) > 0, Failed: failed}
 }
 
 // visible lists the items that are neither done nor snoozed.

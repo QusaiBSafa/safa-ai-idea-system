@@ -38,6 +38,7 @@ export type PullRequest = {
   author: string;
   updated: string;
   reviewWanted: boolean;
+  indirect: boolean;
   draft: boolean;
   added: number;
   removed: number;

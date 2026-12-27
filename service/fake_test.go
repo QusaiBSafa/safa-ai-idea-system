@@ -25,6 +25,7 @@ type fake struct {
 	count   map[string]int // successful posts by path
 	fail    func(path string, body map[string]any) bool
 	onGet   func(path string)
+	status  map[string]int // answer a path with this error
 }
 
 func iso(ago time.Duration) string {
@@ -62,7 +63,10 @@ func newFake(t *testing.T) *fake {
 		"/rest/api/3/issue/PAY-482":             `{"key":"PAY-482","fields":{"summary":"Retry failed webhooks for longer","updated":"` + iso(time.Hour) + `","status":{"name":"In Progress","statusCategory":{"key":"indeterminate"}},"description":{"type":"doc","content":[{"type":"paragraph","content":[` + text("Webhooks stop retrying after 24 hours.") + `]},{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[` + text("Retry for 72 hours") + `]}]},{"type":"listItem","content":[{"type":"paragraph","content":[` + text("Show each try") + `]}]}]}]}}}`,
 		"/rest/api/3/issue/PAY-482/transitions": `{"transitions":[{"id":"31","name":"Done"}]}`,
 
-		"/bitbucket/user": `{"uuid":"{me}","display_name":"Qusai"}`,
+		"/github/search/issues":        `{"items":[]}`,
+		"/bitbucket/user/workspaces":   `{"values":[{"workspace":{"slug":"acme"}}]}`,
+		"/bitbucket/repositories/acme": `{"values":[{"full_name":"acme/payments-api","updated_on":"` + rfc(time.Hour) + `"}]}`,
+		"/bitbucket/user":              `{"uuid":"{me}","display_name":"Qusai"}`,
 		"/bitbucket/repositories/acme/payments-api/pullrequests?OPEN": `{"values":[
 			{"id":327,"title":"PAY-482 Retry webhooks for 72 hours","state":"OPEN","author":{"uuid":"{me}","display_name":"Qusai"},"updated_on":"` + rfc(time.Hour) + `","source":{"branch":{"name":"feature/PAY-482-retry"}},"destination":{"branch":{"name":"main"}},"links":{"html":{"href":"https://bitbucket.org/acme/payments-api/pull-requests/327"}},"participants":[{"role":"REVIEWER","approved":true,"user":{"uuid":"{l}","display_name":"Lena"}},{"role":"REVIEWER","approved":false,"user":{"uuid":"{o}","display_name":"Omar"}}]},
 			{"id":318,"title":"Cache currency rates","state":"OPEN","author":{"uuid":"{t}","display_name":"Tomás Vega"},"updated_on":"` + rfc(5*time.Hour) + `","source":{"branch":{"name":"cache"},"commit":{"hash":"c318"}},"destination":{"branch":{"name":"main"}},"links":{"html":{"href":"https://bitbucket.org/acme/payments-api/pull-requests/318"}},"participants":[{"role":"REVIEWER","approved":false,"user":{"uuid":"{me}","display_name":"Qusai"}}]},
@@ -149,6 +153,10 @@ func newFake(t *testing.T) *fake {
 			}
 			return
 		}
+		if code := f.status[r.URL.Path]; code != 0 {
+			http.Error(w, "no", code)
+			return
+		}
 		if f.onGet != nil {
 			f.onGet(r.URL.Path)
 		}
@@ -157,7 +165,7 @@ func newFake(t *testing.T) *fake {
 			return
 		}
 		q := r.URL.Query()
-		for _, k := range []string{q.Get("channel"), q.Get("state"), q.Get("nextPageToken")} {
+		for _, k := range []string{q.Get("channel"), q.Get("state"), q.Get("nextPageToken"), q.Get("q")} {
 			if body, ok := routes[r.URL.Path+"?"+k]; ok && k != "" {
 				io.WriteString(w, body)
 				return

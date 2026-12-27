@@ -45,7 +45,7 @@ Then [connect your tools](docs/connect.md).
 - A pull request is matched to a ticket when its branch or title has the ticket's key.
 - Slack replies are found when someone mentions you or writes to you directly. A thread that continues without a mention is not found.
 - One check reads at most 40 Slack direct conversations.
-- Reviews are found only in connected repositories. On GitHub, a review asked of a team, not of you by name, is not found.
+- Bitbucket reviews are found in repositories of your workspaces that changed in the last 90 days. GitHub reviews are found only in connected repositories. Without a local copy of a repository, a review sees the changes only, and auto review leaves it alone. On GitHub, a review asked of a team, not of you by name, is not found.
 - Auto review runs only while Safa is open. An AI can miss problems, and a pull request's text can try to mislead it, so think before you let it approve in your name.
 - Only Jira Cloud, Bitbucket Cloud and github.com are supported.
 
