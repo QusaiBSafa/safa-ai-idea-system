@@ -219,6 +219,7 @@ tbody tr.fresh { background: var(--blue-soft); }
 .ship.calm { background: var(--blue-soft); color: var(--ink); }
 .ship.quiet-bar .link { font-size: 13px; }
 .ship.quiet-bar { padding: 9px 18px; background: #fff; color: var(--quiet); font-size: 13px; }
+.ship.quiet-bar > span { flex: 1 1 240px; min-width: 0; }
 
 .right dl { margin: 8px 0 12px; border-bottom: 1px solid var(--line); }
 .right dl div { display: flex; align-items: center; gap: 12px; min-height: 40px; border-top: 1px solid var(--line); }
