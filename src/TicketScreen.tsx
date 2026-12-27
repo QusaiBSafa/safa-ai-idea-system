@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, service, type GitStatus, type PullRequest, type Step, type Ticket, type TicketDetail, type Worktree } from "./api";
+import { api, service, type Against, type Changed, type GitStatus, type PullRequest, type Step, type Ticket, type TicketDetail, type Worktree } from "./api";
 import { Said } from "./CatchUp";
+import { Changes } from "./Changes";
 import { CloseDialog, ClosedNotice } from "./closing";
+import { Files, type Spot } from "./Files";
 import { branchName, openTree, prFor, repoOf, standardSteps, withComments } from "./logic";
 import { openTerminal } from "./terminals";
-import { Action, Dialog, Icon, Terminals, useSafa } from "./ui";
+import { Action, Dialog, Icon, Terminals, usePoll, useSafa } from "./ui";
+
+type Tab = "work" | "changes" | "files";
+const tabs: [Tab, string][] = [
+  ["work", "Work"],
+  ["changes", "Changes"],
+  ["files", "Files"],
+];
 
 export function TicketScreen({ id }: { id: string }) {
   const { state, trees, work, go, settings, saveWork, run, reloadTrees } = useSafa();
@@ -16,6 +25,20 @@ export function TicketScreen({ id }: { id: string }) {
   const [closing, setClosing] = useState(false);
   const here = trees.find((w) => w.path === path) ?? linked;
   const place = here?.path ?? repo;
+  const [picked, setTab] = useState<Tab>("work");
+  const tab = here ? picked : "work";
+  const [against, setAgainst] = useState<Against>("base");
+  const [spot, setSpot] = useState<Spot>({ file: "", line: 0 });
+  const [changes, setChanges] = useState<{ of: string; files: Changed[] }>();
+  const of = `${here?.path} ${against}`;
+  usePoll(
+    () => {
+      if (here) api.changedFiles(here.path, against).then((files) => setChanges({ of, files }), () => setChanges({ of, files: [] }));
+    },
+    5,
+    [of],
+  );
+  const changed = changes?.of === of ? changes.files : undefined;
 
   if (!ticket)
     return (
@@ -61,14 +84,17 @@ export function TicketScreen({ id }: { id: string }) {
       </header>
       <div className="views">
         <div className="tabs" role="group" aria-label="Ticket views">
-          <button type="button" aria-pressed="true">
-            Work
-          </button>
+          {(here ? tabs : tabs.slice(0, 1)).map(([name, label]) => (
+            <button key={name} type="button" aria-pressed={tab === name} onClick={() => setTab(name)}>
+              {label}
+              {name === "changes" && !!changed?.length && <span className="count">{changed.length}</span>}
+            </button>
+          ))}
         </div>
         {here && <TreeBar here={here} linked={linked} pick={setPath} close={() => setClosing(true)} />}
       </div>
       {closing && linked && <CloseDialog ticket={ticket} tree={linked} done={() => setClosing(false)} />}
-      <div className="bench">
+      <div className="bench" hidden={tab !== "work"}>
         <Info ticket={ticket} />
         <section className="center" aria-label="Worktree and terminals">
           {!here && work[id]?.closed && <ClosedNotice ticket={id} />}
@@ -88,13 +114,27 @@ export function TicketScreen({ id }: { id: string }) {
             />
           )}
           <Terminals path={place} />
-          {here && !here.main && <Ship key={here.path} tree={here} ticket={ticket} pr={pr} />}
+          {here && !here.main && <Ship key={here.path} tree={here} ticket={ticket} pr={pr} seeChanges={() => setTab("changes")} />}
         </section>
         <section className="right">
           {pr && <PullPanel pr={pr} />}
           <Workflow ticket={ticket} repo={here?.repo ?? repo} start={start} />
         </section>
       </div>
+      {here && tab === "changes" && (
+        <Changes
+          key={here.path}
+          tree={here}
+          changed={changed}
+          against={against}
+          setAgainst={setAgainst}
+          openInFiles={(file) => {
+            setSpot({ file, line: 0 });
+            setTab("files");
+          }}
+        />
+      )}
+      {here && tab === "files" && <Files key={here.path} tree={here} changed={changed ?? []} spot={spot} setSpot={setSpot} />}
     </>
   );
 }
@@ -274,7 +314,7 @@ function TreeBar({ here, linked, pick, close }: { here: Worktree; linked?: Workt
 }
 
 /** The bar that asks before anything leaves this computer. */
-function Ship({ tree, ticket, pr }: { tree: Worktree; ticket: Ticket; pr?: PullRequest }) {
+function Ship({ tree, ticket, pr, seeChanges }: { tree: Worktree; ticket: Ticket; pr?: PullRequest; seeChanges: () => void }) {
   const { run, settings } = useSafa();
   const [status, setStatus] = useState<GitStatus>();
   const [diff, setDiff] = useState<string>();
@@ -336,7 +376,10 @@ function Ship({ tree, ticket, pr }: { tree: Worktree; ticket: Ticket; pr?: PullR
     );
   return (
     <div className="ship quiet-bar">
-      {status.changed > 0 ? `${status.changed} changed ${status.changed === 1 ? "file" : "files"}, not committed yet.` : "Nothing to push."}
+      <span>{status.changed > 0 ? `${status.changed} changed ${status.changed === 1 ? "file" : "files"}, not committed yet.` : "Nothing to push."}</span>
+      <button type="button" className="link" onClick={seeChanges}>
+        See changes
+      </button>
     </div>
   );
 }

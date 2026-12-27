@@ -81,6 +81,15 @@ export function Choice<T extends string>({ label, value, options, onChange }: { 
   );
 }
 
+/** Runs `task` now, and again every `seconds` while the window is visible. */
+export function usePoll(task: () => unknown, seconds: number, deps: unknown[]) {
+  useEffect(() => {
+    void task();
+    const timer = setInterval(() => document.visibilityState === "visible" && void task(), seconds * 1000);
+    return () => clearInterval(timer);
+  }, deps);
+}
+
 export function Dialog({ title, onClose, children, kind = "" }: { title: string; onClose: () => void; children: ReactNode; kind?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {

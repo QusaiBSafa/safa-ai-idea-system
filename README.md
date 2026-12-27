@@ -11,6 +11,7 @@ A desktop app for Linux, Windows and macOS that shows what needs you across Slac
 - **Tickets:** lists the Jira tickets assigned to you, with their pull requests and the next thing to do.
 - **Worktrees and terminals:** one button makes a worktree for a ticket and switches to it. Each ticket can have several terminals. A finished worktree can be closed, and reopened later.
 - **Workflows:** suggests the steps to finish a ticket, and runs each step in Claude Code or Codex.
+- **Changes and files:** shows what a ticket changed, one file at a time, and lets you read the worktree and find a class or function.
 - **Pull requests:** shows what will be pushed, then pushes and opens the pull request when you say so.
 
 ## Run it

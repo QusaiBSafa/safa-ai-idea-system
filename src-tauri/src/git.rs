@@ -37,14 +37,23 @@ pub fn quiet(cmd: &mut Command) -> &mut Command {
 }
 
 pub fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    git_raw(dir, args).map(|out| out.trim_end().to_string())
+}
+
+pub fn git_output(dir: &Path, args: &[&str]) -> Result<std::process::Output, String> {
     let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(dir).args(args).env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C");
-    let out = quiet(&mut cmd).output().map_err(|e| match e.kind() {
+    cmd.arg("-C").arg(dir).args(["-c", "core.quotepath=off"]).args(args).env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C");
+    quiet(&mut cmd).output().map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => "Git was not found on this computer. Install it, then restart Safa.".to_string(),
         _ => format!("Git did not start: {e}"),
-    })?;
+    })
+}
+
+/// Like `git`, but keeps the end of the output, which matters in patches.
+pub fn git_raw(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let out = git_output(dir, args)?;
     if out.status.success() {
-        return Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string());
+        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
     let err = String::from_utf8_lossy(&out.stderr);
     let line = err.lines().rev().find(|l| l.starts_with("fatal:") || l.starts_with("error:")).unwrap_or(err.trim());
@@ -169,19 +178,24 @@ pub fn status(dir: &Path, base: &str) -> Result<Status, String> {
     })
 }
 
-const MAX_DIFF: usize = 400_000;
+pub const MAX_DIFF: usize = 400_000;
+
+/// Shortens a long patch, and says so.
+pub fn cut(mut text: String, max: usize) -> String {
+    if text.len() > max {
+        let end = (0..=max).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
+        text.truncate(end);
+        text.push_str("\n\nThis change is too long to show in full.");
+    }
+    text
+}
 
 /// Everything that a push would send, as a patch.
 pub fn unpushed_diff(dir: &Path, base: &str) -> Result<String, String> {
     let branch = git(dir, &["branch", "--show-current"])?;
     let (point, _) = pushed_point(dir, &branch, base);
-    let mut diff = git(dir, &["diff", "--no-color", "--no-ext-diff", "--stat", "--patch", &format!("{point}...HEAD")])?;
-    if diff.len() > MAX_DIFF {
-        let cut = (0..=MAX_DIFF).rev().find(|i| diff.is_char_boundary(*i)).unwrap_or(0);
-        diff.truncate(cut);
-        diff.push_str("\n\nThis change is too long to show in full.");
-    }
-    Ok(diff)
+    let diff = git(dir, &["diff", "--no-color", "--no-ext-diff", "--stat", "--patch", &format!("{point}...HEAD")])?;
+    Ok(cut(diff, MAX_DIFF))
 }
 
 /// Pushes one ticket branch. It never forces, and never pushes the base branch.

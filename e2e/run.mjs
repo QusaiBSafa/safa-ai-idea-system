@@ -171,16 +171,29 @@ try {
   await see("Running");
   await shot("7-pull-request");
 
+  // What changed, and the files of the worktree.
+  await press("Changes");
+  await see("Side by side");
+  await see("const WarnDays = 14");
+  await shot("8-changes-tab");
+  await press("Side by side");
+  await press("Open in Files");
+  await see("In this file");
+  await see("Open in your editor");
+  await shot("9-files-tab");
+  await press("Work");
+  assert.equal(await js(`return document.querySelectorAll(".term-tabs span").length`), 2, "terminals survive a change of view");
+
   // Close the worktree, and open it again.
   await press("Close worktree");
   await see("Close the worktree for PAY-493?");
-  await shot("8-close");
+  await shot("10-close");
   await press("Close worktree", "dialog");
   await see("The worktree for PAY-493 is closed.");
   await see("Closed 1");
   await press("Refresh");
   await see("Updated just now.");
-  await shot("9-closed");
+  await shot("11-closed");
   await press("Reopen", ".toast");
   await see("Pull request #330");
   assert.equal(readFileSync(join(tree, "keys.go"), "utf8").includes("WarnDays"), true, "closing keeps the folder");

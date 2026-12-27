@@ -217,6 +217,7 @@ tbody tr.fresh { background: var(--blue-soft); }
 .ship > div:first-child { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .ship > div > b { font-size: 15px; }
 .ship.calm { background: var(--blue-soft); color: var(--ink); }
+.ship.quiet-bar .link { font-size: 13px; }
 .ship.quiet-bar { padding: 9px 18px; background: #fff; color: var(--quiet); font-size: 13px; }
 
 .right dl { margin: 8px 0 12px; border-bottom: 1px solid var(--line); }
@@ -235,6 +236,45 @@ tbody tr.fresh { background: var(--blue-soft); }
 .workflow .done i { border-color: var(--ink); background: var(--ink); color: #fff; }
 .workflow li > div { display: grid; gap: 10px; padding-bottom: 14px; }
 .workflow .quiet { font-size: 13px; }
+
+/* Changes and Files */
+.bench[hidden] { display: none; }
+.pane { flex: 1; display: flex; min-height: 0; }
+.pane > section { min-width: 0; min-height: 0; overflow: auto; }
+.pane > .list { flex: 0 1 340px; min-width: 240px; border-right: 1px solid var(--line); }
+.pane > .view { flex: 1; display: flex; flex-direction: column; background: #fff; overflow: hidden; }
+.pane > .side-list { flex: 0 1 220px; padding: 16px 14px; border-left: 1px solid var(--line); }
+.list > .head { display: grid; gap: 4px; padding: 16px 20px 10px; }
+.side-list h2 { padding: 0 8px 8px; }
+.row-button { display: grid; gap: 4px; width: 100%; padding: 12px 20px; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+.row-button:hover, .row-button[aria-pressed="true"] { background: var(--blue-soft); }
+.row-button > span { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.row-button b { font: 600 13px/1.5 var(--mono); }
+.row-button small { font-family: var(--mono); font-size: 12px; }
+.view > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 54px; padding: 8px 20px; border-bottom: 1px solid var(--line); }
+.view > header > b { flex: 1 1 260px; font: 600 13px/1.4 var(--mono); overflow-wrap: anywhere; }
+.view > .empty { padding: 20px; color: var(--quiet); }
+.code { flex: 1; min-height: 0; padding: 12px 0; overflow: auto; font: 13px/1.75 var(--mono); }
+.code > div { display: flex; white-space: pre; min-width: max-content; }
+.code i { flex: none; width: 52px; padding-right: 8px; color: var(--quiet); font-style: normal; text-align: right; user-select: none; }
+.code i + span, .code i + i + span { padding: 0 16px 0 8px; }
+.code .add, .code .found { background: var(--good); }
+.code .del { background: var(--bad); }
+.code .hunk { background: var(--ground); color: var(--quiet); }
+.code .found { background: var(--wait); }
+.code.two > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; white-space: pre-wrap; }
+.code.two > div > div { display: flex; min-width: 0; overflow-wrap: anywhere; }
+.code.two > div.hunk { display: flex; }
+.code.two .none-side { background: #f1f4f5; }
+.files { padding: 0 10px 16px; }
+.files button { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 28px; padding: 0 10px; border: 0; border-radius: 4px; background: none; text-align: left; white-space: nowrap; overflow: hidden; }
+.files button:hover, .files button[aria-pressed="true"] { background: var(--blue-soft); }
+.files button span { overflow: hidden; text-overflow: ellipsis; }
+.files .mark { margin-left: auto; font: 600 12px var(--mono); color: var(--wait-ink); }
+.files p { padding: 8px 10px; color: var(--quiet); }
+.side-list button { display: flex; flex-wrap: wrap; gap: 0 8px; width: 100%; padding: 5px 8px; border: 0; border-radius: 4px; background: none; text-align: left; overflow-wrap: anywhere; }
+.side-list button:hover, .side-list button[aria-pressed="true"] { background: var(--blue-soft); }
+.side-list button code { font-weight: 500; }
 
 /* Dialogs */
 .dialog { width: min(1000px, 92vw); max-height: 88vh; padding: 0; border: 0; border-radius: 10px; color: var(--ink); box-shadow: 0 20px 60px rgb(20 33 43 / 35%); }
@@ -283,6 +323,8 @@ tbody tr.fresh { background: var(--blue-soft); }
   .bench > .center { order: -1; border-left: 0; }
   .bench > .info { grid-column: 1 / -1; order: 1; border-top: 1px solid var(--line); }
   .connect main { padding: 32px; }
+  .pane > .list { flex-basis: 260px; min-width: 200px; }
+  .pane > .side-list { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .btn, .item, .side button { transition: background-color 0.12s; }

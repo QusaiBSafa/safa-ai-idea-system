@@ -68,6 +68,9 @@ export type Work = {
 };
 export type Worktree = { repo: string; path: string; branch: string; main: boolean };
 export type GitStatus = { branch: string; ahead: number; changed: number; pushed: boolean; lastCommit: string };
+export type Changed = { path: string; old: string; kind: string; added: number; removed: number; binary: boolean };
+export type Against = "base" | "commit";
+export type Found = { path: string; line: number; text: string };
 export type Boot = {
   settings: Settings;
   connected: ServiceName[];
@@ -96,5 +99,11 @@ export const api = {
   gitStatus: (path: string) => invoke<GitStatus>("git_status", { path }),
   gitDiff: (path: string) => invoke<string>("git_diff", { path }),
   gitPush: (path: string) => invoke("git_push", { path }),
+  changedFiles: (path: string, against: Against) => invoke<Changed[]>("changed_files", { path, against }),
+  fileDiff: (path: string, file: string, against: Against) => invoke<string>("file_diff", { path, file, against }),
+  listFiles: (path: string) => invoke<string[]>("list_files", { path }),
+  readFile: (path: string, file: string) => invoke<string>("read_file", { path, file }),
+  findSymbols: (path: string, query: string) => invoke<Found[]>("find_symbols", { path, query }),
+  openInEditor: (path: string, file: string) => invoke("open_in_editor", { path, file }),
   openLink: (url: string) => invoke("open_link", { url }),
 };

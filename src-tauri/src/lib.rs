@@ -1,3 +1,4 @@
+mod files;
 mod git;
 mod service;
 mod settings;
@@ -208,6 +209,53 @@ fn git_push(safa: State<Safa>, path: String) -> Result<(), String> {
     git::push(&dir, &repo.base)
 }
 
+#[tauri::command(async)]
+fn changed_files(safa: State<Safa>, path: String, against: String) -> Result<Vec<files::Changed>, String> {
+    let (dir, repo) = safa.folder(&path)?;
+    files::changed_files(&dir, &repo.base, &against)
+}
+
+#[tauri::command(async)]
+fn file_diff(safa: State<Safa>, path: String, file: String, against: String) -> Result<String, String> {
+    let (dir, repo) = safa.folder(&path)?;
+    files::file_diff(&dir, &repo.base, &file, &against)
+}
+
+#[tauri::command(async)]
+fn list_files(safa: State<Safa>, path: String) -> Result<Vec<String>, String> {
+    files::list_files(&safa.folder(&path)?.0)
+}
+
+#[tauri::command(async)]
+fn read_file(safa: State<Safa>, path: String, file: String) -> Result<String, String> {
+    files::read_file(&safa.folder(&path)?.0, &file)
+}
+
+#[tauri::command(async)]
+fn find_symbols(safa: State<Safa>, path: String, query: String) -> Result<Vec<files::Found>, String> {
+    files::find_symbols(&safa.folder(&path)?.0, &query)
+}
+
+#[tauri::command(async)]
+fn open_in_editor(app: AppHandle, safa: State<Safa>, path: String, file: String) -> Result<(), String> {
+    let (dir, _) = safa.folder(&path)?;
+    let full = files::inside(&dir, &file)?;
+    for name in files::EDITORS {
+        if let Ok(program) = which::which_in(name, Some(&safa.path), &dir) {
+            // A program found inside the worktree belongs to the project, not to the user.
+            if program.starts_with(&dir) {
+                continue;
+            }
+            let mut cmd = std::process::Command::new(program);
+            cmd.arg(&full).env("PATH", &safa.path);
+            let mut child = git::quiet(&mut cmd).spawn().map_err(|e| format!("The editor did not start: {e}"))?;
+            std::thread::spawn(move || child.wait());
+            return Ok(());
+        }
+    }
+    app.opener().reveal_item_in_dir(full).map_err(|e| e.to_string())
+}
+
 /// Opens a terminal. `kind` is "shell", "step" (runs `prompt`) or "login".
 #[tauri::command(async)]
 fn term_open(
@@ -363,6 +411,12 @@ pub fn run() {
             git_status,
             git_diff,
             git_push,
+            changed_files,
+            file_diff,
+            list_files,
+            read_file,
+            find_symbols,
+            open_in_editor,
             term_open,
             term_write,
             term_resize,
