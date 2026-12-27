@@ -15,6 +15,7 @@ pub struct Settings {
     pub jira: Site,
     pub bitbucket: Site,
     pub repos: Vec<Repo>,
+    pub review: Review,
 }
 
 impl Default for Settings {
@@ -28,6 +29,29 @@ impl Default for Settings {
             jira: Site::default(),
             bitbucket: Site::default(),
             repos: vec![],
+            review: Review::default(),
+        }
+    }
+}
+
+/// How a pull request is reviewed, unless the user changes it for one review.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Review {
+    pub model: String,
+    pub effort: String,
+    /// "terminal" for a summary, or "comments".
+    pub show: String,
+    pub prompt: String,
+}
+
+impl Default for Review {
+    fn default() -> Self {
+        Self {
+            model: "sonnet".into(),
+            effort: "medium".into(),
+            show: "terminal".into(),
+            prompt: "Give a high level review of this pull request. Say what it changes, whether the approach is right, and what could break. Skip small style points.".into(),
         }
     }
 }

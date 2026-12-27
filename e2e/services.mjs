@@ -23,7 +23,7 @@ const comments = {
 };
 const user = (name) => ({ uuid: `{${name}}`, display_name: name });
 const pull = (id, title, author, branch, reviewers, h) => ({
-  id, title, state: "OPEN", author: user(author), updated_on: at(h).toISOString(), source: { branch: { name: branch } }, destination: { branch: { name: "main" } },
+  id, title, state: "OPEN", author: user(author), updated_on: at(h).toISOString(), source: { branch: { name: branch }, commit: { hash: `c${id}` } }, destination: { branch: { name: "main" } },
   links: { html: { href: `https://bitbucket.org/acme/payments-api/pull-requests/${id}` } },
   participants: reviewers.map(([name, approved]) => ({ role: "REVIEWER", approved, user: user(name) })),
 });
@@ -65,9 +65,13 @@ export function start(port) {
       }
       return { values: q.get("state") === "OPEN" ? pulls : [] };
     }
+    const one = bb?.match(/\/pullrequests\/(\d+)$/)?.[1];
+    if (one) return pulls.find((p) => p.id === Number(one));
+    if (bb?.endsWith("/diff")) return "diff --git a/keys.go b/keys.go\n--- a/keys.go\n+++ b/keys.go\n@@ -1 +1,2 @@\n package keys\n+var rates = map[string]float64{}\n";
+    if (bb?.endsWith("/approve")) return { approved: true };
     if (bb?.endsWith("/statuses")) return { values: [{ state: bb.includes("/311/") ? "FAILED" : bb.includes("/330/") ? "INPROGRESS" : "SUCCESSFUL" }] };
-    if (bb?.endsWith("/comments")) return { values: bb.includes("/327/") ? [{ id: 1, user: user("Omar Haddad"), created_on: at(2).toISOString(), content: { raw: "Please add a limit to the gap, or the last retry could land after the 72 hours." }, inline: { path: "retry/schedule.go" } }] : [] };
-    if (bb?.endsWith("/diffstat")) return { values: [] };
+    if (bb?.endsWith("/comments")) return body ? { id: 2 } : { values: bb.includes("/327/") ? [{ id: 1, user: user("Omar Haddad"), created_on: at(2).toISOString(), content: { raw: "Please add a limit to the gap, or the last retry could land after the 72 hours." }, inline: { path: "retry/schedule.go" } }] : [] };
+    if (bb?.endsWith("/diffstat")) return { values: [{ lines_added: 1, lines_removed: 0, status: "modified" }] };
   };
   const server = createServer((req, res) => {
     let raw = "";
@@ -75,10 +79,11 @@ export function start(port) {
     req.on("end", () => {
       const url = new URL(req.url, "http://x");
       // Attachments are sent as a form, not as JSON.
-      const body = !raw ? undefined : req.headers["content-type"]?.startsWith("application/json") ? JSON.parse(raw) : { form: true };
+      // An empty POST, such as an approval, is noted too.
+      const body = !raw ? (req.method === "POST" ? {} : undefined) : req.headers["content-type"]?.startsWith("application/json") ? JSON.parse(raw) : { form: true };
       const result = req.headers.authorization ? answer(url.pathname, url.searchParams, body) : undefined;
       res.writeHead(result ? 200 : req.headers.authorization ? 404 : 401, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(result ?? {}));
+      res.end(typeof result === "string" ? result : JSON.stringify(result ?? {}));
     });
   });
   return new Promise((ok) => server.listen(port, "127.0.0.1", () => ok({ server, sent })));

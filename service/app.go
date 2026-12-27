@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,7 @@ type saved struct {
 	Seen      map[string]time.Time   `json:"seen"`
 	LastSync  time.Time              `json:"lastSync"`
 	TicketsAt time.Time              `json:"ticketsAt"`
+	Reviews   map[string]*Review     `json:"reviews"`
 }
 
 type sourceData struct {
@@ -53,14 +55,15 @@ type App struct {
 	next    time.Time
 	syncing bool
 	wake    chan struct{}
+	posting map[string]bool // pull requests that are being posted to
 }
 
 func newApp(emit func(string, any)) *App {
-	return &App{emit: emit, now: time.Now, endpoints: defaultEndpoints, data: emptySaved(), wake: make(chan struct{}, 1)}
+	return &App{emit: emit, now: time.Now, endpoints: defaultEndpoints, data: emptySaved(), wake: make(chan struct{}, 1), posting: map[string]bool{}}
 }
 
 func emptySaved() saved {
-	return saved{BySource: map[string]*sourceData{}, Done: map[string]time.Time{}, Snoozed: map[string]time.Time{}, Seen: map[string]time.Time{}}
+	return saved{BySource: map[string]*sourceData{}, Done: map[string]time.Time{}, Snoozed: map[string]time.Time{}, Seen: map[string]time.Time{}, Reviews: map[string]*Review{}}
 }
 
 func (a *App) file() string { return filepath.Join(a.cfg.DataDir, "catchup.json") }
@@ -76,6 +79,12 @@ func (a *App) configure(cfg Config) {
 				a.data = d
 			}
 		}
+		for _, r := range a.data.Reviews {
+			if r.Status == "busy" {
+				r.Status, r.Error = "failed", "Safa closed while this review was running."
+			}
+		}
+		cleanReviews(cfg)
 	}
 	// Forget what came from a service that is no longer connected.
 	for name := range a.data.BySource {
@@ -230,6 +239,7 @@ func (a *App) sync(ctx context.Context) {
 	a.next = nextSync(a.cfg.Settings, a.data.LastSync, a.now())
 	a.syncing = false
 	a.prune()
+	a.dropReviews()
 	news := a.unseen()
 	err := a.save()
 	a.mu.Unlock()
@@ -284,6 +294,22 @@ func (a *App) prune() {
 			if a.now().Sub(t) > 60*24*time.Hour {
 				delete(m, id)
 			}
+		}
+	}
+}
+
+// dropReviews forgets the reviews of pull requests that are no longer listed.
+// A host that could not be checked keeps its old list, so nothing is lost then.
+func (a *App) dropReviews() {
+	listed := map[string]bool{}
+	for _, d := range a.data.BySource {
+		for _, p := range d.PRs {
+			listed[prKey(p)] = true
+		}
+	}
+	for id, r := range a.data.Reviews {
+		if !listed[id] && r.Status != "busy" {
+			delete(a.data.Reviews, id)
 		}
 	}
 }
@@ -378,7 +404,7 @@ func (a *App) checkCode(ctx context.Context, cfg Config, name string, since time
 			p := &prs[i]
 			p.Tickets = ticketKeys(known, p.Branch, p.Title)
 			forTicket := slices.ContainsFunc(p.Tickets, func(k string) bool { return mine[k] })
-			if !p.Mine && !p.reviewWanted && !forTicket {
+			if !p.Mine && !p.ReviewWanted && !forTicket {
 				continue
 			}
 			if p.State == "open" {
@@ -415,7 +441,7 @@ func (a *App) visible() []Item {
 func (a *App) state() State {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s := State{Items: a.visible(), Tickets: []Ticket{}, PRs: []PullRequest{}, Errors: map[string]string{}, LastSync: a.data.LastSync, TicketsAt: a.data.TicketsAt, NextSync: a.next, Syncing: a.syncing}
+	s := State{Items: a.visible(), Tickets: []Ticket{}, PRs: []PullRequest{}, Errors: map[string]string{}, LastSync: a.data.LastSync, TicketsAt: a.data.TicketsAt, NextSync: a.next, Syncing: a.syncing, Reviews: maps.Clone(a.data.Reviews)}
 	for _, name := range []string{"slack", "jira", "bitbucket", "github"} {
 		if d := a.data.BySource[name]; d != nil {
 			s.Tickets = append(s.Tickets, d.Tickets...)

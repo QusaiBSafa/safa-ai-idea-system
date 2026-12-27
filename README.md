@@ -15,6 +15,7 @@ A desktop app for Linux, Windows and macOS that shows what needs you across Slac
 - **Skills:** lists the skills and commands of the repository and your own, each with a prompt for the ticket.
 - **Reproduce and output:** writes a prompt that reproduces a ticket's issue in the running app, and keeps the plans and screenshots that Claude makes. You can add them to the Jira ticket.
 - **Errors:** records failed commands and long waits for permission in Claude sessions that Safa starts, and suggests a change to CLAUDE.md, a skill or settings so the next run goes better. You see it before it is saved.
+- **Reviews:** lists the pull requests that wait for your review, and reviews one when you press the button, as a summary or as comments that you choose and post. You approve or request changes yourself.
 - **Pull requests:** shows what will be pushed, then pushes and opens the pull request when you say so.
 
 ## Run it
@@ -43,6 +44,7 @@ Then [connect your tools](docs/connect.md).
 - A pull request is matched to a ticket when its branch or title has the ticket's key.
 - Slack replies are found when someone mentions you or writes to you directly. A thread that continues without a mention is not found.
 - One check reads at most 40 Slack direct conversations.
+- Reviews are found only in connected repositories. On GitHub, a review asked of a team, not of you by name, is not found.
 - Only Jira Cloud, Bitbucket Cloud and github.com are supported.
 
 ## How it is built

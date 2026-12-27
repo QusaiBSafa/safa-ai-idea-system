@@ -30,22 +30,25 @@ type response struct {
 }
 
 type params struct {
-	ID          string   `json:"id"`
-	Text        string   `json:"text"`
-	Until       string   `json:"until"`
-	Key         string   `json:"key"`
-	Service     string   `json:"service"`
-	Transition  string   `json:"transition"`
-	Repo        string   `json:"repo"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Branch      string   `json:"branch"`
-	Base        string   `json:"base"`
-	Settings    Settings `json:"settings"`
-	Secret      string   `json:"secret"`
-	Path        string   `json:"path"`
-	Skills      []Skill  `json:"skills"`
-	Error       string   `json:"error"`
+	ID          string        `json:"id"`
+	Text        string        `json:"text"`
+	Until       string        `json:"until"`
+	Key         string        `json:"key"`
+	Service     string        `json:"service"`
+	Transition  string        `json:"transition"`
+	Repo        string        `json:"repo"`
+	Title       string        `json:"title"`
+	Description string        `json:"description"`
+	Branch      string        `json:"branch"`
+	Base        string        `json:"base"`
+	Settings    Settings      `json:"settings"`
+	Secret      string        `json:"secret"`
+	Path        string        `json:"path"`
+	Skills      []Skill       `json:"skills"`
+	Error       string        `json:"error"`
+	Options     ReviewOptions `json:"options"`
+	Indexes     []int         `json:"indexes"`
+	Verdict     string        `json:"verdict"`
 }
 
 func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (any, error) {
@@ -100,6 +103,20 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 			return nil, err
 		}
 		return parseFix(answer)
+	case "review.start":
+		options := p.Options.checked()
+		pr, err := a.startReview(p.ID, options, false)
+		if err != nil {
+			return nil, err
+		}
+		go a.runReview(ctx, pr, options) // the answer arrives with a "state" event
+		return true, nil
+	case "review.post":
+		return true, a.post(ctx, p.ID, p.Indexes)
+	case "review.verdict":
+		return true, a.verdict(ctx, p.ID, p.Verdict)
+	case "review.clear":
+		return true, a.clearReview(p.ID)
 	case "pr.create":
 		return a.openPR(ctx, p.Repo, p.Title, p.Description, p.Branch, p.Base)
 	}

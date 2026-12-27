@@ -4,7 +4,8 @@ import { api, type Boot, type State, type Work, type Worktree } from "./api";
 import { CatchUp } from "./CatchUp";
 import { CloseDialog, ClosedToast, ClosedTrees } from "./closing";
 import { Connect } from "./Connect";
-import { needsYou, openTree } from "./logic";
+import { needsYou, openTree, toReview } from "./logic";
+import { Reviews } from "./Reviews";
 import { listenForExits, useSessions } from "./terminals";
 import { TicketScreen } from "./TicketScreen";
 import { Tickets } from "./Tickets";
@@ -100,6 +101,7 @@ export function App() {
           <main>
             {screen.name === "catchup" && <CatchUp />}
             {screen.name === "tickets" && <Tickets />}
+            {screen.name === "reviews" && <Reviews />}
             {screen.name === "ticket" && <TicketScreen key={screen.key} id={screen.key} />}
           </main>
         </div>
@@ -120,6 +122,7 @@ function Sidebar({ screen }: { screen: Screen }) {
   });
   const closingTicket = open.find((o) => o.t.key === closing);
   const count = needsYou(state.items);
+  const waiting = toReview(state).filter((p) => p.reviewWanted).length;
   const ai = settings.ai === "codex" ? "Codex" : "Claude Code";
   const wanted = connected.filter((c) => c !== "ai").length;
   const broken = Object.keys(state.errors).length;
@@ -132,10 +135,15 @@ function Sidebar({ screen }: { screen: Screen }) {
           Catch-up
           {count > 0 && <span className="count wait">{count}</span>}
         </button>
-        <button type="button" aria-current={screen.name !== "catchup" ? "page" : undefined} onClick={() => go({ name: "tickets" })}>
+        <button type="button" aria-current={screen.name === "tickets" || screen.name === "ticket" ? "page" : undefined} onClick={() => go({ name: "tickets" })}>
           <Icon name="list" size={18} />
           Tickets
           <span className="count">{state.tickets.length}</span>
+        </button>
+        <button type="button" aria-current={screen.name === "reviews" ? "page" : undefined} onClick={() => go({ name: "reviews" })}>
+          <Icon name="eye" size={18} />
+          Reviews
+          {waiting > 0 && <span className="count wait">{waiting}</span>}
         </button>
       </nav>
       {open.length > 0 && (

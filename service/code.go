@@ -15,7 +15,35 @@ type codeHost interface {
 	pulls(ctx context.Context, repo string) ([]PullRequest, error)
 	details(ctx context.Context, pr *PullRequest) error
 	create(ctx context.Context, repo, title, description, branch, base string) (string, error)
+	// head is the latest commit of a pull request, and diff what it changes.
+	head(ctx context.Context, repo string, number int) (string, error)
+	diff(ctx context.Context, repo string, number int) (string, error)
+	// comment posts comments, and calls posted for each one that arrived.
+	comment(ctx context.Context, repo string, number int, head, summary string, comments []Comment, posted func(int)) error
+	verdict(ctx context.Context, repo string, number int, head, verdict, body string) error
 }
+
+// Comment is one remark on a pull request. OnLine says that the diff shows the
+// line, so the host accepts a comment there.
+type Comment struct {
+	Path   string
+	Line   int
+	Body   string
+	OnLine bool
+}
+
+// named puts the file and line before a comment that is not on a line.
+func (c Comment) named() string {
+	switch {
+	case c.Path == "":
+		return c.Body
+	case c.Line > 0:
+		return c.Path + ", line " + itoa(c.Line) + ": " + c.Body
+	}
+	return c.Path + ": " + c.Body
+}
+
+var hunkRe = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
 var remoteRe = regexp.MustCompile(`^(?:https?://(?:[^@/]+@)?|ssh://(?:[^@/]+@)?|[^@/:]+@)(github\.com|bitbucket\.org)(?::\d+/|[:/])([\w.-]+)/([\w.-]+?)(?:\.git)?/?$`)
 
@@ -56,7 +84,7 @@ func prItems(prs []PullRequest, since time.Time) []Item {
 				base.Why = "You wrote this pull request. You do not need to do anything."
 				items = append(items, base)
 			}
-		case p.reviewWanted:
+		case p.ReviewWanted:
 			base.ID, base.Group, base.Ask, base.Why = "review:"+id, GroupReview, p.Title, "You are a reviewer and have not approved this yet."
 			if p.Build == "failed" {
 				base.Why += " The build has failed, so it may change."

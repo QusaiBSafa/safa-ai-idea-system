@@ -95,6 +95,10 @@ pub fn worktrees(repo: &Path) -> Result<Vec<Worktree>, String> {
         if block.lines().any(|l| l.starts_with("prunable") || l == "bare") {
             continue;
         }
+        // Folders that the service makes for a moment to review a pull request.
+        if Path::new(&field("worktree ")).file_name().is_some_and(|n| n.to_string_lossy().starts_with("safa-review-")) {
+            continue;
+        }
         list.push(Worktree {
             repo: repo.to_string_lossy().into_owned(),
             path: field("worktree "),
@@ -260,6 +264,10 @@ mod tests {
         assert!(create_worktree(&repo, "PAY-1", "main", "feature/PAY-1-x").unwrap_err().contains("already open"));
         let second = create_worktree(&repo, "PAY-1", "main", "feature/PAY-1-y").unwrap();
         assert!(second.path.ends_with("PAY-1-2"));
+        let review = repo.with_file_name("safa-review-1");
+        git(&repo, &["worktree", "add", "-q", "--detach", review.to_str().unwrap()]).unwrap();
+        assert_eq!(worktrees(&repo).unwrap().len(), 3, "a review folder is not listed");
+        git(&repo, &["worktree", "remove", "--force", review.to_str().unwrap()]).unwrap();
         remove_worktree(&repo, &w.path).unwrap();
         assert_eq!(worktrees(&repo).unwrap().len(), 2);
         // The branch is still there, so its worktree can come back.

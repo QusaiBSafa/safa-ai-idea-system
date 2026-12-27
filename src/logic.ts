@@ -1,4 +1,4 @@
-import type { Item, PullRequest, Repo, Step, Ticket, Worktree } from "./api";
+import type { Item, PullRequest, Repo, Review, ReviewOptions, State, Step, Ticket, Worktree } from "./api";
 
 const never = (iso: string) => !iso || iso.startsWith("0001");
 
@@ -162,4 +162,43 @@ export function tellText(log: string, savedIn?: string): string {
   return savedIn
     ? `This went wrong earlier: ${what}. I saved a note about it in ${savedIn}. Read it, and follow it from now on.`
     : `This went wrong earlier: ${what}. Find the cause and do not repeat it.`;
+}
+
+export const prKey = (p: PullRequest) => `${p.host}:${p.repo}#${p.number}`;
+
+/** Pull requests that wait for your review, and those you just answered. */
+export const toReview = (state: State) => state.prs.filter((p) => p.state === "open" && (p.reviewWanted || state.reviews[prKey(p)]?.verdict));
+
+export const verdictText = { approve: "You approved it", request_changes: "You requested changes" };
+
+export function reviewChip(review?: Review): string {
+  if (!review) return "";
+  if (review.verdict) return verdictText[review.verdict];
+  if (review.status === "busy") return "Being reviewed";
+  if (review.status === "failed") return "The review failed";
+  return review.auto ? "Auto review is ready" : "Review is ready";
+}
+
+export function settingsSummary(o: ReviewOptions, codex: boolean): string {
+  const model = codex ? "" : `${o.model[0].toUpperCase()}${o.model.slice(1)}, ${o.effort} effort, `;
+  const text = `${model}high level review, ${o.show === "comments" ? "comments for the pull request" : "summary in the terminal"}.`;
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+/** The review as the text of a terminal. */
+export function reviewText(p: PullRequest, r: Review): string {
+  const found = r.findings.map((f) => {
+    const at = f.path ? `${f.path}${f.line ? `, line ${f.line}` : ""}\n  ` : "";
+    return `- ${f.severity === "serious" ? "Serious" : "Small"}: ${at}${f.comment}`;
+  });
+  const advice = { approve: "approve", request_changes: "request changes", comment: "comment" }[r.decision] ?? "comment";
+  return [
+    `Review of #${p.number}: ${p.title}`,
+    r.cut ? "The change was too long to read in full." : "",
+    r.summary,
+    found.length ? found.join("\n\n") : "No problems found.",
+    `Suggested decision: ${advice}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }

@@ -44,6 +44,7 @@ if [ "$1" = "-p" ]; then
   case "$asked" in
     *"Suggest a workflow"*) echo '[{"name":"Plan the expiry warning","prompt":"Read keys.go for PAY-493."},{"name":"Send the email","prompt":"Write PAY-493."}]' ;;
     *"to reproduce the issue"*) echo 'Reproduce PAY-493 (Warn before an API key expires). Do not change any code.' ;;
+    *'"findings"'*) echo '{"summary":"Keeps the currency rates for an hour.","decision":"comment","findings":[{"severity":"serious","path":"keys.go","line":2,"comment":"The map is never emptied."}]}' ;;
     *"suggest one small change"*) echo '{"why":"This repository has no npm tests.","file":"CLAUDE.md","old":"","new":"Run go test, not npm test.","note":"Claude reads this before it tests."}' ;;
     *) echo "I suggest 72 hours, with longer gaps after the first few tries." ;;
   esac
@@ -259,6 +260,23 @@ try {
   await press("Reopen", ".toast");
   await see("Pull request #330");
   assert.equal(readFileSync(join(tree, "keys.go"), "utf8").includes("WarnDays"), true, "closing keeps the folder");
+
+  // Review somebody else's pull request, post a comment and approve.
+  await press("Reviews");
+  await see("Cache currency rates for one hour");
+  await press("Change settings");
+  await press("Comments for the pull request");
+  await shot("18-reviews");
+  await press("Review", "section[aria-label='Pull request']");
+  await see("Comments ready to post", 30);
+  assert.ok(!sent.some((s) => s.path.endsWith("/318/comments")), "a review posts nothing by itself");
+  await shot("19-review");
+  await press("Post 1 comment");
+  await until("the comment", () => sent.some((s) => s.path.endsWith("/318/comments") && s.body.inline?.to === 2));
+  await press("Approve");
+  await see("You approved it.");
+  assert.ok(sent.some((s) => s.path.endsWith("/318/approve")));
+  await shot("20-approved");
 
   // After a restart, everything is still there, and no token is in a file.
   await call("DELETE", session);

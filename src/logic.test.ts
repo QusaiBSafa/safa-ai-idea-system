@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 import type { Item, PullRequest, Ticket, Worktree } from "./api";
-import { ago, branchName, changeLines, checkText, headline, inOrder, namesTicket, nextFor, openTree, prFor, prLabel, skillPrompt, standardSteps, tellText, withComments, worktreeFor } from "./logic";
+import { ago, branchName, changeLines, checkText, headline, inOrder, namesTicket, nextFor, openTree, prFor, prLabel, reviewText, settingsSummary, skillPrompt, toReview, standardSteps, tellText, withComments, worktreeFor } from "./logic";
 
 const ticket: Ticket = { key: "PAY-48", title: "Warn: an API key expires soon, für alle!", status: "To do", category: "new", url: "", updated: "" };
 const pr: PullRequest = {
   host: "bitbucket", repo: "a/b", number: 7, title: "", url: "", branch: "", state: "open", build: "passed", approvals: 0, reviewers: 2,
-  waitingFor: [], conflicts: "no", comments: [], tickets: ["PAY-48"], mine: true,
+  waitingFor: [], conflicts: "no", comments: [], tickets: ["PAY-48"], mine: true, base: "main", author: "Lena", updated: "", reviewWanted: false, draft: false, added: 1, removed: 0, files: 1,
 };
 const tree: Worktree = { repo: "/r", path: "/w", branch: "feature/PAY-48-x", main: false };
 const comment = { id: "1", path: "a.go", by: "Omar", at: "", text: "Add a\nlimit", mine: false };
@@ -95,4 +95,16 @@ test("what is typed into a session cannot press keys", () => {
   const text = tellText("$ rm x\r\n\u001b[2Jboom");
   expect(text).not.toMatch(/[\u0000-\u001f]/);
   expect(text).toContain("$ rm x [2Jboom");
+});
+
+test("pull requests to review, and their review as text", () => {
+  const review = { status: "ready", auto: false, as: "terminal", summary: "Caches rates.", decision: "request_changes", cut: false, verdict: "", error: "", at: "", findings: [{ severity: "serious", path: "a.go", line: 4, comment: "Keep the last rate.", posted: false }] } as const;
+  const state = { prs: [{ ...pr, reviewWanted: true }, { ...pr, number: 8 }], reviews: {} } as never;
+  expect(toReview(state)).toHaveLength(1);
+  expect(reviewText(pr, { ...review, findings: [...review.findings] })).toBe(
+    "Review of #7: \n\nCaches rates.\n\n- Serious: a.go, line 4\n  Keep the last rate.\n\nSuggested decision: request changes",
+  );
+  const options = { model: "sonnet", effort: "medium", show: "terminal", prompt: "" };
+  expect(settingsSummary(options, false)).toBe("Sonnet, medium effort, high level review, summary in the terminal.");
+  expect(settingsSummary({ ...options, show: "comments" }, true)).toBe("High level review, comments for the pull request.");
 });

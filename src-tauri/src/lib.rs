@@ -105,8 +105,8 @@ fn boot(safa: State<Safa>) -> Result<Boot, String> {
 }
 
 /// Requests that the window may send to the service as they are.
-const ALLOWED: [&str; 14] =
-    ["state", "sync", "tickets.refresh", "reproduce.prompt", "skills.suggest", "item.done", "item.snooze", "item.reply", "item.draft", "ticket.get", "ticket.comment", "ticket.move", "workflow.suggest", "pr.create"];
+const ALLOWED: [&str; 18] =
+    ["state", "sync", "tickets.refresh", "reproduce.prompt", "skills.suggest", "review.start", "review.post", "review.verdict", "review.clear", "item.done", "item.snooze", "item.reply", "item.draft", "ticket.get", "ticket.comment", "ticket.move", "workflow.suggest", "pr.create"];
 
 #[tauri::command(async)]
 fn service(safa: State<Safa>, method: String, params: Value) -> Result<Value, String> {
@@ -119,6 +119,11 @@ fn service(safa: State<Safa>, method: String, params: Value) -> Result<Value, St
 #[tauri::command(async)]
 fn set_preferences(safa: State<Safa>, ai: String, ai_auth: String, schedule: String, daily_at: String, auto_switch: bool) -> Result<(), String> {
     safa.change(|s| (s.ai, s.ai_auth, s.schedule, s.daily_at, s.auto_switch) = (ai, ai_auth, schedule, daily_at, auto_switch))
+}
+
+#[tauri::command(async)]
+fn set_review(safa: State<Safa>, review: settings::Review) -> Result<(), String> {
+    safa.change(|s| s.review = review)
 }
 
 /// Tests a token, and saves it only when the service accepts it.
@@ -514,6 +519,7 @@ pub fn run() {
             boot,
             service,
             set_preferences,
+            set_review,
             connect,
             disconnect,
             add_repo,

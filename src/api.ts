@@ -34,7 +34,29 @@ export type PullRequest = {
   comments: (Message & { id: string; path: string })[];
   tickets: string[];
   mine: boolean;
+  base: string;
+  author: string;
+  updated: string;
+  reviewWanted: boolean;
+  draft: boolean;
+  added: number;
+  removed: number;
+  files: number;
 };
+export type Finding = { severity: "serious" | "small"; path: string; line: number; comment: string; posted: boolean };
+export type Review = {
+  status: "busy" | "ready" | "failed";
+  auto: boolean;
+  as: "terminal" | "comments";
+  summary: string;
+  decision: string;
+  findings: Finding[];
+  cut: boolean;
+  verdict: "" | "approve" | "request_changes";
+  error: string;
+  at: string;
+};
+export type ReviewOptions = { model: string; effort: string; show: string; prompt: string };
 export type State = {
   items: Item[];
   tickets: Ticket[];
@@ -44,6 +66,7 @@ export type State = {
   ticketsAt: string;
   nextSync: string;
   syncing: boolean;
+  reviews: Record<string, Review>;
 };
 export type Repo = { path: string; name: string; base: string; remote: string };
 export type Settings = {
@@ -55,6 +78,7 @@ export type Settings = {
   jira: { url: string; email: string };
   bitbucket: { url: string; email: string };
   repos: Repo[];
+  review: ReviewOptions;
 };
 export type Step = { name: string; prompt: string; done?: boolean };
 export type Work = {
@@ -104,6 +128,7 @@ export const api = {
   boot: () => invoke<Boot>("boot"),
   setPreferences: (s: Settings) =>
     invoke("set_preferences", { ai: s.ai, aiAuth: s.aiAuth, schedule: s.schedule, dailyAt: s.dailyAt, autoSwitch: s.autoSwitch }),
+  setReview: (review: ReviewOptions) => invoke("set_review", { review }),
   connect: (name: ServiceName, secret: string, url = "", email = "") => invoke<string>("connect", { service: name, secret, url, email }),
   disconnect: (name: ServiceName) => invoke("disconnect", { service: name }),
   addRepo: (path: string) => invoke<Repo>("add_repo", { path }),

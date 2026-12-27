@@ -325,6 +325,21 @@ tbody tr.fresh { background: var(--blue-soft); }
 .problem-view .saved > div { flex: 1 1 280px; }
 .row-button .chip { align-self: start; }
 
+/* Reviews */
+.split.reviews { grid-template-columns: minmax(300px, 1fr) minmax(400px, 1.7fr); border-top: 1px solid var(--line); }
+.detail > * { flex: none; }
+.detail h3 { margin: 0; font-size: 18px; }
+.review-form { display: grid; gap: 14px; padding: 16px 18px; border-radius: 8px; background: var(--ground); }
+.review-form > .line > div { flex: 1 1 260px; }
+.fields-row { display: flex; flex-wrap: wrap; align-items: end; gap: 14px 20px; }
+.fields-row label { flex: 0 1 180px; }
+.field { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.terminal-text { padding: 14px 16px; border-radius: 8px; background: var(--term); color: #d8e1e6; font: 13px/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.drafts li { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.drafts input { flex: none; width: 18px; min-height: 18px; margin-top: 2px; accent-color: var(--blue); }
+.drafts li > div { display: grid; gap: 2px; }
+.drafts p { white-space: pre-wrap; }
+
 /* Dialogs */
 .dialog { width: min(1000px, 92vw); max-height: 88vh; padding: 0; border: 0; border-radius: 10px; color: var(--ink); box-shadow: 0 20px 60px rgb(20 33 43 / 35%); }
 .dialog::backdrop { background: rgb(20 33 43 / 45%); }

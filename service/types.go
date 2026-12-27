@@ -11,6 +11,8 @@ type Settings struct {
 	Jira      Site   `json:"jira"`
 	Bitbucket Site   `json:"bitbucket"`
 	Repos     []Repo `json:"repos"`
+
+	Review ReviewOptions `json:"review"`
 }
 
 type Site struct {
@@ -117,7 +119,12 @@ type PullRequest struct {
 	Tickets    []string    `json:"tickets"`
 	Updated    time.Time   `json:"updated"`
 
-	reviewWanted bool
+	ReviewWanted bool   `json:"reviewWanted"`
+	Draft        bool   `json:"draft"`
+	Head         string `json:"head"` // the latest commit
+	Added        int    `json:"added"`
+	Removed      int    `json:"removed"`
+	Files        int    `json:"files"`
 }
 
 type PRComment struct {
@@ -137,4 +144,6 @@ type State struct {
 	TicketsAt time.Time         `json:"ticketsAt"`
 	NextSync  time.Time         `json:"nextSync"`
 	Syncing   bool              `json:"syncing"`
+
+	Reviews map[string]*Review `json:"reviews"`
 }
