@@ -351,7 +351,7 @@ function TreeBar({ here, linked, pick, close }: { here: Worktree; linked?: Workt
   );
 }
 
-/** The bar that asks before anything leaves this computer. */
+/** What is not on the server yet. Nothing leaves this computer until a button here is pressed. */
 function Ship({ tree, ticket, pr, seeChanges }: { tree: Worktree; ticket: Ticket; pr?: PullRequest; seeChanges: () => void }) {
   const { run, settings } = useSafa();
   const [status, setStatus] = useState<GitStatus>();
@@ -369,18 +369,14 @@ function Ship({ tree, ticket, pr, seeChanges }: { tree: Worktree; ticket: Ticket
   const base = repoOf(settings.repos, tree.repo)?.base ?? "main";
   if (status.ahead > 0)
     return (
-      <div className="ship">
-        <div>
-          <b>
-            Push {commits} to {openPr ? `pull request #${openPr.number}` : "a new branch on the server"}?
-          </b>
-          <p>
-            Latest: {status.lastCommit}.{status.changed > 0 && ` ${status.changed} changed ${status.changed === 1 ? "file is" : "files are"} not committed yet.`}
-          </p>
-        </div>
-        <Action onClick={() => run(async () => setDiff(await api.gitDiff(tree.path)))}>See changes</Action>
+      <div className="ship quiet-bar">
+        <span>
+          {commits} not pushed{openPr && ` to pull request #${openPr.number}`} yet.
+          {status.changed > 0 && ` ${status.changed} changed ${status.changed === 1 ? "file" : "files"} not committed.`}
+        </span>
+        <Action kind="small" onClick={() => run(async () => setDiff(await api.gitDiff(tree.path)))}>See changes</Action>
         <Action
-          kind="main"
+          kind="small"
           busy="Pushing…"
           onClick={() =>
             run(async () => {
@@ -586,7 +582,7 @@ function Workflow({ ticket, repo, path, start }: { ticket: Ticket; repo: string;
       </ol>
         </>
       )}
-      <p className="quiet">Safa asks you before it pushes code, opens a pull request or posts to Jira or Slack.</p>
+      <p className="quiet">Safa pushes code and opens pull requests only when you press the button.</p>
     </div>
   );
 }

@@ -192,7 +192,7 @@ try {
   await until("typing in the terminal", () => readdirSync(tree).includes("typed.txt") && readFileSync(join(tree, "typed.txt"), "utf8").trim() === `${tree}\nthe quick brown fox jumps over the lazy dog`);
   sh("rm", ["typed.txt"], tree);
   await press("Run in a terminal");
-  await see("Push 1 commit to a new branch on the server?", 20);
+  await see("1 commit not pushed yet.", 20);
   await shot("5-in-progress");
   await press("See changes");
   await see("+const WarnDays = 14");
