@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -155,6 +157,57 @@ func TestTicketsAndPullRequests(t *testing.T) {
 	}
 }
 
+func TestJiraTokens(t *testing.T) {
+	f := newFake(t)
+	a, _ := f.app(t)
+	ctx := context.Background()
+	try := func(url, email, token string) (string, error) {
+		return a.test(ctx, params{Service: "jira", Secret: token, Settings: Settings{Jira: Site{url, email}}})
+	}
+	for _, token := range []string{"tok-rest", "scoped"} {
+		if who, err := try(f.URL, "me@acme.test", token); err != nil || who != "Qusai" {
+			t.Errorf("%s: %q %v", token, who, err)
+		}
+	}
+	for _, c := range []struct{ email, token, want string }{
+		{"other@acme.test", "tok-rest", "email and token together"},
+		{"other@acme.test", "scoped", "email and token together"},
+		{"me@acme.test", "few-scopes", "missing a scope"},
+	} {
+		if _, err := try(f.URL, c.email, c.token); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+	notCloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/rest/api/3/myself" {
+			w.WriteHeader(401)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer notCloud.Close()
+	if _, err := try(notCloud.URL, "me@acme.test", "x"); err == nil || !strings.Contains(err.Error(), "Jira Cloud address") {
+		t.Error("not Jira Cloud:", err)
+	}
+
+	// Everything else has to use the gateway too.
+	cfg := a.cfg
+	cfg.Secrets.Jira = "scoped"
+	a.configure(cfg)
+	a.sync(ctx)
+	if s := a.state(); s.Errors["jira"] != "" || len(s.Tickets) != 3 || s.Tickets[0].URL != f.URL+"/browse/PAY-482" {
+		t.Errorf("sync: %v %+v", s.Errors, s.Tickets)
+	}
+	if err := a.reply(ctx, find(a.state().Items, "jira:").ID, "Yes"); err != nil {
+		t.Error("reply:", err)
+	}
+	for _, method := range []string{"ticket.get", "ticket.comment", "ticket.move"} {
+		if _, err := a.handle(ctx, method, json.RawMessage(`{"key":"PAY-482","text":"Hi","transition":"31"}`)); err != nil {
+			t.Error(method, err)
+		}
+	}
+}
+
 func TestAI(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a shell script")
@@ -243,7 +296,7 @@ func TestServe(t *testing.T) {
 	stdout, out := io.Pipe()
 	finished := make(chan struct{})
 	go func() {
-		serve(in, out, Endpoints{f.URL + "/slack", f.URL + "/bitbucket", f.URL + "/github"})
+		serve(in, out, Endpoints{f.URL + "/slack", f.URL + "/atlassian", f.URL + "/bitbucket", f.URL + "/github"})
 		close(finished)
 	}()
 	cfg, _ := json.Marshal(f.config(t.TempDir()))

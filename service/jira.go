@@ -3,15 +3,18 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
 )
 
 type jira struct {
-	api  *api
-	site string
-	me   string
+	api     *api
+	site    string
+	me      string
+	gateway string
+	auth    func(*http.Request)
 }
 
 type jiraUser struct {
@@ -53,25 +56,64 @@ func siteURL(s string) string {
 	return s
 }
 
-func newJira(site Site, token string) (*jira, error) {
+// newJira prepares a connection. gateway is Atlassian's shared address, which
+// API tokens with scopes need.
+func newJira(gateway string, site Site, token string) (*jira, error) {
 	if site.URL == "" || site.Email == "" {
 		return nil, errors.New("Enter your Jira address and the email you sign in with.")
 	}
 	base := siteURL(site.URL)
-	a, err := newAPI(base+"/rest/api/3", basic(site.Email, token))
+	auth := basic(site.Email, token)
+	a, err := newAPI(base+"/rest/api/3", auth)
 	if err != nil {
 		return nil, err
 	}
-	return &jira{api: a, site: base}, nil
+	return &jira{api: a, site: base, gateway: gateway, auth: auth}, nil
 }
 
+// whoami also finds the address that accepts the token, so call it before any
+// other request. A plain token works on the site itself. A token with scopes
+// gets a 401 there, and works only through the gateway.
 func (j *jira) whoami(ctx context.Context) (string, error) {
 	var u jiraUser
-	if err := j.api.get(ctx, "/myself", nil, &u); err != nil {
+	err := j.api.get(ctx, "/myself", nil, &u)
+	if isStatus(err, 401) {
+		id, idErr := j.cloudID(ctx)
+		if idErr != nil {
+			return "", idErr
+		}
+		a, apiErr := newAPI(j.gateway+"/ex/jira/"+url.PathEscape(id)+"/rest/api/3", j.auth)
+		if apiErr != nil {
+			return "", apiErr
+		}
+		if err = a.get(ctx, "/myself", nil, &u); err == nil {
+			j.api = a
+		}
+	}
+	if isStatus(err, 401) && !missingScope(err) {
+		return "", errors.New("Jira did not accept this email and token together. Use the email of the Atlassian account that made the token, and check that the token was copied in full and has not expired.")
+	}
+	if err != nil {
 		return "", err
 	}
 	j.me = u.AccountID
 	return u.DisplayName, nil
+}
+
+// cloudID asks the site for its public id. The token is not sent.
+func (j *jira) cloudID(ctx context.Context) (string, error) {
+	a, err := newAPI(j.site, func(*http.Request) {})
+	if err != nil {
+		return "", err
+	}
+	var t struct {
+		ID string `json:"cloudId"`
+	}
+	err = a.get(ctx, "/_edge/tenant_info", nil, &t)
+	if isStatus(err, 404) || (err == nil && t.ID == "") {
+		return "", errors.New("This does not look like a Jira Cloud address. It should look like https://your-team.atlassian.net")
+	}
+	return t.ID, err
 }
 
 func jiraTime(s string) time.Time {

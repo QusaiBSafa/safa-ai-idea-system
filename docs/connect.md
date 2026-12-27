@@ -44,8 +44,10 @@ Replies that you send from Safa are posted as you.
 
 ## Jira
 
-1. Open [your Atlassian API tokens](https://id.atlassian.com/manage-profile/security/api-tokens) and press **Create API token**. Do not choose the one "with scopes": it uses a different address that Safa does not support yet.
-2. In Safa, enter your Jira address (such as `https://your-team.atlassian.net`), the email you sign in with, and the token.
+1. Open [your Atlassian API tokens](https://id.atlassian.com/manage-profile/security/api-tokens) and press **Create API token**.
+2. In Safa, enter your Jira address (such as `https://your-team.atlassian.net`), the email of the Atlassian account that made the token, and the token.
+
+If you prefer **Create API token with scopes**, choose **Jira** and select `read:jira-user`, `read:jira-work` and `write:jira-work`. A token made for Bitbucket does not work for Jira.
 
 Safa works with Jira Cloud. Atlassian tokens last one year at most.
 

@@ -87,7 +87,24 @@ func newFake(t *testing.T) *fake {
 			http.Error(w, "down", 500)
 			return
 		}
+		if r.URL.Path == "/_edge/tenant_info" {
+			if r.Header.Get("Authorization") != "" {
+				t.Error("the token was sent when asking for the cloud id")
+			}
+			io.WriteString(w, `{"cloudId":"cloud-1"}`)
+			return
+		}
 		user, pass, isBasic := r.BasicAuth()
+		// Like Atlassian, take tokens with scopes on the gateway only.
+		if path, ok := strings.CutPrefix(r.URL.Path, "/atlassian/ex/jira/cloud-1"); ok {
+			switch {
+			case user == "me@acme.test" && pass == "scoped":
+				r.URL.Path, service, pass = path, "rest", "tok-rest"
+			case pass == "few-scopes":
+				http.Error(w, `{"code":401,"message":"Unauthorized; scope does not match"}`, 401)
+				return
+			}
+		}
 		okAuth := r.Header.Get("Authorization") == "Bearer tok-"+service || (isBasic && user == "me@acme.test" && pass == "tok-"+service)
 		if !okAuth {
 			http.Error(w, "no", 401)
@@ -128,7 +145,7 @@ func (f *fake) app(t *testing.T) (*App, *[]string) {
 	events := &[]string{}
 	var mu sync.Mutex
 	a := newApp(func(e string, _ any) { mu.Lock(); *events = append(*events, e); mu.Unlock() })
-	a.endpoints = Endpoints{f.URL + "/slack", f.URL + "/bitbucket", f.URL + "/github"}
+	a.endpoints = Endpoints{f.URL + "/slack", f.URL + "/atlassian", f.URL + "/bitbucket", f.URL + "/github"}
 	a.configure(f.config(t.TempDir()))
 	return a, events
 }

@@ -93,15 +93,12 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 		return a.openPR(ctx, p.Repo, p.Title, p.Description, p.Branch, p.Base)
 	}
 
-	j, err := newJira(cfg.Settings.Jira, cfg.Secrets.Jira)
+	j, err := a.jira(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 	switch method {
 	case "ticket.get":
-		if _, err := j.whoami(ctx); err != nil {
-			return nil, err
-		}
 		return j.detail(ctx, p.Key)
 	case "ticket.comment":
 		return true, j.comment(ctx, p.Key, p.Text)
@@ -135,7 +132,7 @@ func (a *App) test(ctx context.Context, p params) (string, error) {
 	case "slack":
 		who, err = newSlack(a.endpoints.Slack, p.Secret)
 	case "jira":
-		who, err = newJira(p.Settings.Jira, p.Secret)
+		who, err = newJira(a.endpoints.Atlassian, p.Settings.Jira, p.Secret)
 	case "bitbucket":
 		who, err = newBitbucket(a.endpoints.Bitbucket, p.Settings.Bitbucket.Email, p.Secret)
 	case "github":
@@ -191,7 +188,7 @@ func main() {
 	// For automated tests only: use stand-in servers on this computer.
 	if os.Getenv("SAFA_TEST") == "1" {
 		base := os.Getenv("SAFA_TEST_SERVER")
-		e = Endpoints{Slack: base + "/slack", Bitbucket: base + "/bitbucket", GitHub: base + "/github"}
+		e = Endpoints{Slack: base + "/slack", Atlassian: base + "/atlassian", Bitbucket: base + "/bitbucket", GitHub: base + "/github"}
 	}
 	serve(os.Stdin, os.Stdout, e)
 }

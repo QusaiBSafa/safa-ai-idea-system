@@ -32,6 +32,9 @@ type statusError struct {
 func (e *statusError) Error() string {
 	switch e.Code {
 	case 401:
+		if missingScope(e) {
+			return "The token is valid, but it is missing a scope that Safa needs. Create a new one with the scopes in the setup guide."
+		}
 		return "The token was not accepted. Check it, or create a new one."
 	case 403:
 		return "The token does not have permission for this."
@@ -41,6 +44,17 @@ func (e *statusError) Error() string {
 		return "Too many requests. Safa will try again at the next check."
 	}
 	return fmt.Sprintf("The server answered with error %d. %s", e.Code, strings.TrimSpace(clip(e.Body, 200)))
+}
+
+func isStatus(err error, code int) bool {
+	var e *statusError
+	return errors.As(err, &e) && e.Code == code
+}
+
+// missingScope recognizes how Atlassian refuses a token that lacks a scope.
+func missingScope(err error) bool {
+	var e *statusError
+	return errors.As(err, &e) && e.Code == 401 && strings.Contains(e.Body, "scope does not match")
 }
 
 func newAPI(base string, auth func(*http.Request)) (*api, error) {

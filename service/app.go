@@ -18,10 +18,10 @@ func itoa(n int) string { return strconv.Itoa(n) }
 const lookBack = 7 * 24 * time.Hour
 
 // Endpoints can be replaced by tests.
-type Endpoints struct{ Slack, Bitbucket, GitHub string }
+type Endpoints struct{ Slack, Atlassian, Bitbucket, GitHub string }
 
 var defaultEndpoints = Endpoints{
-	Slack: "https://slack.com/api", Bitbucket: "https://api.bitbucket.org/2.0", GitHub: "https://api.github.com",
+	Slack: "https://slack.com/api", Atlassian: "https://api.atlassian.com", Bitbucket: "https://api.bitbucket.org/2.0", GitHub: "https://api.github.com",
 }
 
 // saved is written to disk between runs. It holds no tokens.
@@ -276,13 +276,22 @@ func (a *App) save() error {
 	return os.Rename(tmp, a.file())
 }
 
-func (a *App) checkJira(ctx context.Context, cfg Config, since time.Time) *sourceData {
-	fail := func(err error) *sourceData { return &sourceData{Error: err.Error()} }
-	j, err := newJira(cfg.Settings.Jira, cfg.Secrets.Jira)
+// jira signs in, so what it returns is ready to use.
+func (a *App) jira(ctx context.Context, cfg Config) (*jira, error) {
+	j, err := newJira(a.endpoints.Atlassian, cfg.Settings.Jira, cfg.Secrets.Jira)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
 	if _, err := j.whoami(ctx); err != nil {
+		return nil, err
+	}
+	return j, nil
+}
+
+func (a *App) checkJira(ctx context.Context, cfg Config, since time.Time) *sourceData {
+	fail := func(err error) *sourceData { return &sourceData{Error: err.Error()} }
+	j, err := a.jira(ctx, cfg)
+	if err != nil {
 		return fail(err)
 	}
 	tickets, err := j.tickets(ctx)
@@ -440,7 +449,7 @@ func (a *App) reply(ctx context.Context, id, text string) error {
 			return err
 		}
 	case i.Source == "jira" && i.CanReply:
-		j, err := newJira(cfg.Settings.Jira, cfg.Secrets.Jira)
+		j, err := a.jira(ctx, cfg)
 		if err != nil {
 			return err
 		}
