@@ -5,6 +5,7 @@ import { CatchUp } from "./CatchUp";
 import { CloseDialog, ClosedToast, ClosedTrees } from "./closing";
 import { Connect } from "./Connect";
 import { needsYou, openTree, toReview } from "./logic";
+import { AutoReview } from "./AutoReview";
 import { Reviews } from "./Reviews";
 import { listenForExits, useSessions } from "./terminals";
 import { TicketScreen } from "./TicketScreen";
@@ -102,6 +103,7 @@ export function App() {
             {screen.name === "catchup" && <CatchUp />}
             {screen.name === "tickets" && <Tickets />}
             {screen.name === "reviews" && <Reviews />}
+            {screen.name === "auto" && <AutoReview />}
             {screen.name === "ticket" && <TicketScreen key={screen.key} id={screen.key} />}
           </main>
         </div>
@@ -140,7 +142,7 @@ function Sidebar({ screen }: { screen: Screen }) {
           Tickets
           <span className="count">{state.tickets.length}</span>
         </button>
-        <button type="button" aria-current={screen.name === "reviews" ? "page" : undefined} onClick={() => go({ name: "reviews" })}>
+        <button type="button" aria-current={screen.name === "reviews" || screen.name === "auto" ? "page" : undefined} onClick={() => go({ name: "reviews" })}>
           <Icon name="eye" size={18} />
           Reviews
           {waiting > 0 && <span className="count wait">{waiting}</span>}

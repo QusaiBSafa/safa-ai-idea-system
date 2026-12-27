@@ -12,7 +12,8 @@ type Settings struct {
 	Bitbucket Site   `json:"bitbucket"`
 	Repos     []Repo `json:"repos"`
 
-	Review ReviewOptions `json:"review"`
+	Review     ReviewOptions `json:"review"`
+	AutoReview AutoReview    `json:"autoReview"`
 }
 
 type Site struct {
@@ -146,4 +147,5 @@ type State struct {
 	Syncing   bool              `json:"syncing"`
 
 	Reviews map[string]*Review `json:"reviews"`
+	AutoLog []AutoDone         `json:"autoLog"`
 }

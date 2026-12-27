@@ -34,6 +34,9 @@ type saved struct {
 	LastSync  time.Time              `json:"lastSync"`
 	TicketsAt time.Time              `json:"ticketsAt"`
 	Reviews   map[string]*Review     `json:"reviews"`
+	AutoSeen  map[string]bool        `json:"autoSeen"`
+	AutoReady map[string]bool        `json:"autoReady"` // repositories whose first check is done
+	AutoLog   []AutoDone             `json:"autoLog"`
 }
 
 type sourceData struct {
@@ -48,22 +51,24 @@ type App struct {
 	now       func() time.Time
 	endpoints Endpoints
 
-	mu      sync.Mutex
-	cfg     Config
-	ready   bool
-	data    saved
-	next    time.Time
-	syncing bool
-	wake    chan struct{}
-	posting map[string]bool // pull requests that are being posted to
+	mu          sync.Mutex
+	cfg         Config
+	ready       bool
+	data        saved
+	next        time.Time
+	syncing     bool
+	wake        chan struct{}
+	posting     map[string]bool // pull requests that are being posted to
+	autoRunning bool
+	spawn       func(func()) // runs work that a check does not wait for
 }
 
 func newApp(emit func(string, any)) *App {
-	return &App{emit: emit, now: time.Now, endpoints: defaultEndpoints, data: emptySaved(), wake: make(chan struct{}, 1), posting: map[string]bool{}}
+	return &App{emit: emit, now: time.Now, endpoints: defaultEndpoints, data: emptySaved(), wake: make(chan struct{}, 1), posting: map[string]bool{}, spawn: func(f func()) { go f() }}
 }
 
 func emptySaved() saved {
-	return saved{BySource: map[string]*sourceData{}, Done: map[string]time.Time{}, Snoozed: map[string]time.Time{}, Seen: map[string]time.Time{}, Reviews: map[string]*Review{}}
+	return saved{BySource: map[string]*sourceData{}, Done: map[string]time.Time{}, Snoozed: map[string]time.Time{}, Seen: map[string]time.Time{}, Reviews: map[string]*Review{}, AutoSeen: map[string]bool{}, AutoReady: map[string]bool{}}
 }
 
 func (a *App) file() string { return filepath.Join(a.cfg.DataDir, "catchup.json") }
@@ -93,6 +98,9 @@ func (a *App) configure(cfg Config) {
 		}
 	}
 	a.next = nextSync(cfg.Settings, a.data.LastSync, a.now())
+	if a.autoWaits() { // check now, so that only newer requests are reviewed
+		a.next = a.now()
+	}
 	a.mu.Unlock()
 	select {
 	case a.wake <- struct{}{}:
@@ -238,6 +246,7 @@ func (a *App) sync(ctx context.Context) {
 	a.data.LastSync = a.now().UTC()
 	a.next = nextSync(a.cfg.Settings, a.data.LastSync, a.now())
 	a.syncing = false
+	a.autoMark(fresh)
 	a.prune()
 	a.dropReviews()
 	news := a.unseen()
@@ -251,6 +260,7 @@ func (a *App) sync(ctx context.Context) {
 	if len(news) > 0 {
 		a.emit("new-items", news)
 	}
+	a.spawn(a.autoReview)
 }
 
 // refreshTickets asks Jira alone, and keeps the old tickets if it cannot.
@@ -404,7 +414,10 @@ func (a *App) checkCode(ctx context.Context, cfg Config, name string, since time
 			p := &prs[i]
 			p.Tickets = ticketKeys(known, p.Branch, p.Title)
 			forTicket := slices.ContainsFunc(p.Tickets, func(k string) bool { return mine[k] })
-			if !p.Mine && !p.ReviewWanted && !forTicket {
+			a.mu.Lock()
+			reviewed := a.data.Reviews[prKey(*p)] != nil // so you can still answer it
+			a.mu.Unlock()
+			if !p.Mine && !p.ReviewWanted && !forTicket && !reviewed {
 				continue
 			}
 			if p.State == "open" {
@@ -441,7 +454,7 @@ func (a *App) visible() []Item {
 func (a *App) state() State {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s := State{Items: a.visible(), Tickets: []Ticket{}, PRs: []PullRequest{}, Errors: map[string]string{}, LastSync: a.data.LastSync, TicketsAt: a.data.TicketsAt, NextSync: a.next, Syncing: a.syncing, Reviews: maps.Clone(a.data.Reviews)}
+	s := State{Items: a.visible(), Tickets: []Ticket{}, PRs: []PullRequest{}, Errors: map[string]string{}, LastSync: a.data.LastSync, TicketsAt: a.data.TicketsAt, NextSync: a.next, Syncing: a.syncing, Reviews: maps.Clone(a.data.Reviews), AutoLog: append([]AutoDone{}, a.data.AutoLog...)}
 	for _, name := range []string{"slack", "jira", "bitbucket", "github"} {
 		if d := a.data.BySource[name]; d != nil {
 			s.Tickets = append(s.Tickets, d.Tickets...)

@@ -16,6 +16,7 @@ A desktop app for Linux, Windows and macOS that shows what needs you across Slac
 - **Reproduce and output:** writes a prompt that reproduces a ticket's issue in the running app, and keeps the plans and screenshots that Claude makes. You can add them to the Jira ticket.
 - **Errors:** records failed commands and long waits for permission in Claude sessions that Safa starts, and suggests a change to CLAUDE.md, a skill or settings so the next run goes better. You see it before it is saved.
 - **Reviews:** lists the pull requests that wait for your review, and reviews one when you press the button, as a summary or as comments that you choose and post. You approve or request changes yourself.
+- **Auto review:** off until you turn it on. It reviews pull requests that newly ask for your review, in the repositories you choose, and by default posts nothing. You can let it post comments, or also approve and request changes by rules that you set.
 - **Pull requests:** shows what will be pushed, then pushes and opens the pull request when you say so.
 
 ## Run it
@@ -36,7 +37,7 @@ Then [connect your tools](docs/connect.md).
 
 - Safa has no server. It talks from your computer directly to the services you connect.
 - Tokens are kept in your system's keychain. The last catch-up, your settings and your workflow steps are kept in files in the app's data folder.
-- The scheduled checks follow fixed rules and use no AI. The AI runs only when you press a button, and then it gets the text that it needs, such as the conversation or the ticket.
+- The scheduled checks follow fixed rules and use no AI, unless you turn auto review on. Otherwise the AI runs only when you press a button, and then it gets the text that it needs, such as the conversation or the ticket.
 - Steps run in your own terminal with your own access to files. Claude Code is told not to run `git push`, but read what an AI wants to run before you allow it.
 
 ## Known limits
@@ -45,6 +46,7 @@ Then [connect your tools](docs/connect.md).
 - Slack replies are found when someone mentions you or writes to you directly. A thread that continues without a mention is not found.
 - One check reads at most 40 Slack direct conversations.
 - Reviews are found only in connected repositories. On GitHub, a review asked of a team, not of you by name, is not found.
+- Auto review runs only while Safa is open. An AI can miss problems, and a pull request's text can try to mislead it, so think before you let it approve in your name.
 - Only Jira Cloud, Bitbucket Cloud and github.com are supported.
 
 ## How it is built

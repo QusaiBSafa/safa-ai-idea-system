@@ -383,7 +383,7 @@ tbody tr.fresh { background: var(--blue-soft); }
 
 @media (max-width: 1150px) {
   .shell > main { overflow: auto; }
-  .bench { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(520px, 1fr) auto; }
+  .bench { flex: none; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: 520px auto; }
   .bench > .center { order: -1; border-left: 0; }
   .bench > .info { grid-column: 1 / -1; order: 1; border-top: 1px solid var(--line); }
   .connect main { padding: 32px; }
@@ -392,4 +392,25 @@ tbody tr.fresh { background: var(--blue-soft); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .btn, .item, .side button { transition: background-color 0.12s; }
+}
+
+/* Auto review */
+.auto { flex: 1; overflow: auto; display: grid; grid-template-columns: minmax(380px, 1.6fr) minmax(260px, 1fr); align-items: start; gap: 28px; padding: 22px 28px; }
+.auto-form, .auto-side, .auto-side section { display: grid; gap: 14px; align-content: start; }
+.auto-side section { gap: 8px; }
+.auto h2 { margin: 0; font-size: 15px; }
+.auto fieldset { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; }
+.auto legend { margin-bottom: 10px; padding: 0; font-weight: 600; }
+.auto .radio { display: flex; align-items: start; gap: 10px; font-weight: 400; }
+.auto .radio input { width: 18px; min-height: 18px; accent-color: var(--blue); }
+.auto .radio span { display: grid; }
+.auto .decide { margin-left: 28px; }
+.auto .inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 400; }
+.auto .inline input { width: 90px; }
+.auto .inline select { width: auto; }
+.auto .line > input { flex: 1; }
+@media (max-width: 1150px) {
+  .split.reviews { grid-template-columns: minmax(230px, 1fr) minmax(0, 1.7fr); }
+  .auto { grid-template-columns: minmax(0, 1fr); }
+  .auto .decide { margin-left: 0; }
 }

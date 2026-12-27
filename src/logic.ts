@@ -1,4 +1,4 @@
-import type { Item, PullRequest, Repo, Review, ReviewOptions, State, Step, Ticket, Worktree } from "./api";
+import type { Item, PullRequest, Repo, Review, ReviewOptions, State, AutoReview, Step, Ticket, Worktree } from "./api";
 
 const never = (iso: string) => !iso || iso.startsWith("0001");
 
@@ -166,8 +166,8 @@ export function tellText(log: string, savedIn?: string): string {
 
 export const prKey = (p: PullRequest) => `${p.host}:${p.repo}#${p.number}`;
 
-/** Pull requests that wait for your review, and those you just answered. */
-export const toReview = (state: State) => state.prs.filter((p) => p.state === "open" && (p.reviewWanted || state.reviews[prKey(p)]?.verdict));
+/** Pull requests that wait for your review, and open ones that were reviewed. */
+export const toReview = (state: State) => state.prs.filter((p) => p.state === "open" && (p.reviewWanted || state.reviews[prKey(p)]));
 
 export const verdictText = { approve: "You approved it", request_changes: "You requested changes" };
 
@@ -201,4 +201,23 @@ export function reviewText(p: PullRequest, r: Review): string {
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+/** What auto review will do, in words. */
+export function autoSentence(a: AutoReview, repos: Repo[]): string {
+  if (!a.on) return "Auto review is off. You start each review yourself.";
+  const names = repos.filter((r) => a.repos.includes(r.path)).map((r) => r.name);
+  if (!names.length) return "Choose at least one repository to start.";
+  const where = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+  const then = {
+    wait: "It then waits for you, and nothing is posted.",
+    comment: "It then posts its comments. You still approve or request changes yourself.",
+    decide: {
+      serious: `It then posts its comments. It approves clean changes of up to ${a.maxLines} lines, requests changes for serious problems, and leaves the rest to you.`,
+      any: `It then posts its comments. It approves clean changes of up to ${a.maxLines} lines, requests changes for any problem, and leaves the rest to you.`,
+      never: `It then posts its comments. It approves clean changes of up to ${a.maxLines} lines, and leaves the rest to you.`,
+    }[a.requestWhen],
+  }[a.after];
+  const model = a.model[0].toUpperCase() + a.model.slice(1);
+  return `When someone adds you to a pull request in ${where}, ${model} reviews it at the next check. ${then}`;
 }

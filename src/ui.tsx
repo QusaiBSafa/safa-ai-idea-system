@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { Boot, Settings, State, Work, Worktree } from "./api";
 import { attach, closeTerminal, openTerminal, useSessions } from "./terminals";
 
-export type Screen = { name: "catchup" } | { name: "tickets" } | { name: "ticket"; key: string } | { name: "reviews" } | { name: "connect" };
+export type Screen = { name: "catchup" } | { name: "tickets" } | { name: "ticket"; key: string } | { name: "reviews" } | { name: "auto" } | { name: "connect" };
 
 export type Safa = Omit<Boot, "problem" | "state" | "work"> & {
   state: State;

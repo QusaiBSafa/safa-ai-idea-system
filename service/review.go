@@ -23,7 +23,8 @@ type Review struct {
 	Decision string    `json:"decision"` // the AI's view, which posts nothing by itself
 	Findings []Finding `json:"findings"`
 	Cut      bool      `json:"cut"`
-	Head     string    `json:"head"` // the commit that was reviewed
+	Binary   bool      `json:"binary"` // some files could not be read as text
+	Head     string    `json:"head"`   // the commit that was reviewed
 	Verdict  string    `json:"verdict"`
 	Error    string    `json:"error"`
 	At       time.Time `json:"at"`
@@ -215,6 +216,7 @@ func (a *App) review(ctx context.Context, p PullRequest, options ReviewOptions) 
 		return nil, err
 	}
 	result.Head, result.Cut = head, cut
+	result.Binary = strings.Contains(diff, "\nBinary files ") || strings.Contains(diff, "\nGIT binary patch")
 	return result, nil
 }
 

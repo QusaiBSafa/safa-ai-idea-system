@@ -126,6 +126,11 @@ fn set_review(safa: State<Safa>, review: settings::Review) -> Result<(), String>
     safa.change(|s| s.review = review)
 }
 
+#[tauri::command(async)]
+fn set_auto_review(safa: State<Safa>, auto_review: settings::AutoReview) -> Result<(), String> {
+    safa.change(|s| s.auto_review = auto_review)
+}
+
 /// Tests a token, and saves it only when the service accepts it.
 #[tauri::command(async)]
 fn connect(safa: State<Safa>, service: String, secret: String, url: String, email: String) -> Result<String, String> {
@@ -448,6 +453,10 @@ fn notify(app: &AppHandle, items: &Value) {
     } else {
         (format!("{} new things need you", items.len()), "Open Safa to see them.".to_string())
     };
+    announce(app, &title, &body);
+}
+
+fn announce(app: &AppHandle, title: &str, body: &str) {
     let _ = app.notification().builder().title(title).body(body).show();
 }
 
@@ -457,6 +466,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let service = service::Service::start(move |event, data| {
         if event == "new-items" {
             notify(&handle, &data);
+        }
+        if event == "notice" {
+            announce(&handle, data["title"].as_str().unwrap_or_default(), data["body"].as_str().unwrap_or_default());
         }
         let _ = handle.emit(event, data);
     })?;
@@ -520,6 +532,7 @@ pub fn run() {
             service,
             set_preferences,
             set_review,
+            set_auto_review,
             connect,
             disconnect,
             add_repo,

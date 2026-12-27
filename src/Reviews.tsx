@@ -7,7 +7,7 @@ const hostName = (p: PullRequest) => (p.host === "github" ? "GitHub" : "Bitbucke
 const short = (p: PullRequest) => p.repo.split("/").at(-1);
 
 export function Reviews() {
-  const { state, run } = useSafa();
+  const { state, run, settings, go } = useSafa();
   const [picked, setPicked] = useState("");
   const list = toReview(state);
   const current = list.find((p) => prKey(p) === picked) ?? list[0];
@@ -19,10 +19,15 @@ export function Reviews() {
           <h1>{waiting === 0 ? "No pull requests need your review" : waiting === 1 ? "1 pull request needs your review" : `${waiting} pull requests need your review`}</h1>
           <p>{state.syncing ? "Checking now…" : checkText(state.lastSync, state.nextSync)}</p>
         </div>
-        <Action busy="Checking…" disabled={state.syncing} onClick={() => run(() => service("sync"))}>
-          <Icon name="refresh" />
-          Check now
-        </Action>
+        <div className="line">
+          <button type="button" className="btn" onClick={() => go({ name: "auto" })}>
+            Auto review is {settings.autoReview.on ? "on" : "off"}
+          </button>
+          <Action busy="Checking…" disabled={state.syncing} onClick={() => run(() => service("sync"))}>
+            <Icon name="refresh" />
+            Check now
+          </Action>
+        </div>
       </header>
       <div className="split reviews">
         <section className="items" aria-label="Pull requests">

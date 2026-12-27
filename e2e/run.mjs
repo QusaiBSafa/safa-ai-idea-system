@@ -104,6 +104,12 @@ async function press(name, within = "body") {
     ),
   );
 }
+/** Clicks the checkbox or radio button with this label. */
+async function tick(text) {
+  await until(`label "${text}"`, () =>
+    js(`const l = [...document.querySelectorAll("label")].find((l) => l.innerText.trim().startsWith(arguments[0])); l?.click(); return !!l;`, text),
+  );
+}
 /** Types with real key events into the field with this label. */
 async function type(label, text) {
   const id = await js(
@@ -125,7 +131,7 @@ try {
   const open = async () => {
     const s = await call("POST", "/session", { capabilities: { alwaysMatch: { "tauri:options": { application: app } } } });
     session = `/session/${s.sessionId}`;
-    await call("POST", `${session}/window/rect`, { width: 1440, height: 900 }).catch(() => {});
+    await call("POST", `${session}/window/rect`, { width: Number(process.env.SAFA_E2E_WIDTH ?? 1440), height: Number(process.env.SAFA_E2E_HEIGHT ?? 900) }).catch(() => {});
   };
   await open();
 
@@ -277,6 +283,18 @@ try {
   await see("You approved it.");
   assert.ok(sent.some((s) => s.path.endsWith("/318/approve")));
   await shot("20-approved");
+
+  // Turn auto review on. Nothing that already waits is reviewed.
+  await press("Auto review is off");
+  await see("Auto review is off. You start each review yourself.");
+  await press("On");
+  await see("Choose at least one repository to start.");
+  await tick("payments-api");
+  await tick("Post comments, then approve or request changes");
+  await see("leaves the rest to you");
+  await shot("21-auto-review");
+  await press("‹ Reviews");
+  await see("Auto review is on");
 
   // After a restart, everything is still there, and no token is in a file.
   await call("DELETE", session);

@@ -67,6 +67,7 @@ export type State = {
   nextSync: string;
   syncing: boolean;
   reviews: Record<string, Review>;
+  autoLog: { number: number; title: string; result: string; at: string }[];
 };
 export type Repo = { path: string; name: string; base: string; remote: string };
 export type Settings = {
@@ -79,6 +80,19 @@ export type Settings = {
   bitbucket: { url: string; email: string };
   repos: Repo[];
   review: ReviewOptions;
+  autoReview: AutoReview;
+};
+export type AutoReview = {
+  on: boolean;
+  after: "wait" | "comment" | "decide";
+  maxLines: number;
+  requestWhen: "serious" | "any" | "never";
+  rules: { name: string; on: boolean }[];
+  prompt: string;
+  model: string;
+  effort: string;
+  repos: string[];
+  skipDrafts: boolean;
 };
 export type Step = { name: string; prompt: string; done?: boolean };
 export type Work = {
@@ -129,6 +143,7 @@ export const api = {
   setPreferences: (s: Settings) =>
     invoke("set_preferences", { ai: s.ai, aiAuth: s.aiAuth, schedule: s.schedule, dailyAt: s.dailyAt, autoSwitch: s.autoSwitch }),
   setReview: (review: ReviewOptions) => invoke("set_review", { review }),
+  setAutoReview: (autoReview: AutoReview) => invoke("set_auto_review", { autoReview }),
   connect: (name: ServiceName, secret: string, url = "", email = "") => invoke<string>("connect", { service: name, secret, url, email }),
   disconnect: (name: ServiceName) => invoke("disconnect", { service: name }),
   addRepo: (path: string) => invoke<Repo>("add_repo", { path }),

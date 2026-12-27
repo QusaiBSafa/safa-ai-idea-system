@@ -24,6 +24,7 @@ type fake struct {
 	routes  map[string]string
 	count   map[string]int // successful posts by path
 	fail    func(path string, body map[string]any) bool
+	onGet   func(path string)
 }
 
 func iso(ago time.Duration) string {
@@ -147,6 +148,9 @@ func newFake(t *testing.T) *fake {
 				io.WriteString(w, `{"ok":true}`)
 			}
 			return
+		}
+		if f.onGet != nil {
+			f.onGet(r.URL.Path)
 		}
 		if strings.Contains(r.Header.Get("Accept"), "diff") {
 			io.WriteString(w, diff)
