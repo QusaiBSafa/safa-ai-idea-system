@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,11 +27,16 @@ var defaultEndpoints = Endpoints{
 
 // saved is written to disk between runs. It holds no tokens.
 type saved struct {
-	BySource map[string]*sourceData `json:"bySource"`
-	Done     map[string]time.Time   `json:"done"`
-	Snoozed  map[string]time.Time   `json:"snoozed"`
-	Seen     map[string]time.Time   `json:"seen"`
-	LastSync time.Time              `json:"lastSync"`
+	BySource  map[string]*sourceData `json:"bySource"`
+	Done      map[string]time.Time   `json:"done"`
+	Snoozed   map[string]time.Time   `json:"snoozed"`
+	Seen      map[string]time.Time   `json:"seen"`
+	LastSync  time.Time              `json:"lastSync"`
+	TicketsAt time.Time              `json:"ticketsAt"`
+	Reviews   map[string]*Review     `json:"reviews"`
+	AutoSeen  map[string]bool        `json:"autoSeen"`
+	AutoReady map[string]bool        `json:"autoReady"` // repositories whose first check is done
+	AutoLog   []AutoDone             `json:"autoLog"`
 }
 
 type sourceData struct {
@@ -45,21 +51,24 @@ type App struct {
 	now       func() time.Time
 	endpoints Endpoints
 
-	mu      sync.Mutex
-	cfg     Config
-	ready   bool
-	data    saved
-	next    time.Time
-	syncing bool
-	wake    chan struct{}
+	mu          sync.Mutex
+	cfg         Config
+	ready       bool
+	data        saved
+	next        time.Time
+	syncing     bool
+	wake        chan struct{}
+	posting     map[string]bool // pull requests that are being posted to
+	autoRunning bool
+	spawn       func(func()) // runs work that a check does not wait for
 }
 
 func newApp(emit func(string, any)) *App {
-	return &App{emit: emit, now: time.Now, endpoints: defaultEndpoints, data: emptySaved(), wake: make(chan struct{}, 1)}
+	return &App{emit: emit, now: time.Now, endpoints: defaultEndpoints, data: emptySaved(), wake: make(chan struct{}, 1), posting: map[string]bool{}, spawn: func(f func()) { go f() }}
 }
 
 func emptySaved() saved {
-	return saved{BySource: map[string]*sourceData{}, Done: map[string]time.Time{}, Snoozed: map[string]time.Time{}, Seen: map[string]time.Time{}}
+	return saved{BySource: map[string]*sourceData{}, Done: map[string]time.Time{}, Snoozed: map[string]time.Time{}, Seen: map[string]time.Time{}, Reviews: map[string]*Review{}, AutoSeen: map[string]bool{}, AutoReady: map[string]bool{}}
 }
 
 func (a *App) file() string { return filepath.Join(a.cfg.DataDir, "catchup.json") }
@@ -75,6 +84,12 @@ func (a *App) configure(cfg Config) {
 				a.data = d
 			}
 		}
+		for _, r := range a.data.Reviews {
+			if r.Status == "busy" {
+				r.Status, r.Error = "failed", "Safa closed while this review was running."
+			}
+		}
+		cleanReviews(cfg)
 	}
 	// Forget what came from a service that is no longer connected.
 	for name := range a.data.BySource {
@@ -83,6 +98,9 @@ func (a *App) configure(cfg Config) {
 		}
 	}
 	a.next = nextSync(cfg.Settings, a.data.LastSync, a.now())
+	if a.autoWaits() { // check now, so that only newer requests are reviewed
+		a.next = a.now()
+	}
 	a.mu.Unlock()
 	select {
 	case a.wake <- struct{}{}:
@@ -221,11 +239,16 @@ func (a *App) sync(ctx context.Context) {
 			d = &sourceData{Items: prev.Items, Tickets: prev.Tickets, PRs: prev.PRs, Error: d.Error}
 		}
 		a.data.BySource[name] = d
+		if name == "jira" && d.Error == "" {
+			a.data.TicketsAt = a.now().UTC()
+		}
 	}
 	a.data.LastSync = a.now().UTC()
 	a.next = nextSync(a.cfg.Settings, a.data.LastSync, a.now())
 	a.syncing = false
+	a.autoMark(fresh)
 	a.prune()
+	a.dropReviews()
 	news := a.unseen()
 	err := a.save()
 	a.mu.Unlock()
@@ -237,6 +260,30 @@ func (a *App) sync(ctx context.Context) {
 	if len(news) > 0 {
 		a.emit("new-items", news)
 	}
+	a.spawn(a.autoReview)
+}
+
+// refreshTickets asks Jira alone, and keeps the old tickets if it cannot.
+func (a *App) refreshTickets(ctx context.Context) error {
+	cfg := a.config()
+	if !connected(cfg, "jira") {
+		return errors.New("Connect Jira first.")
+	}
+	d := a.checkJira(ctx, cfg, a.now().Add(-lookBack))
+	if d.Error != "" {
+		return errors.New(d.Error)
+	}
+	a.mu.Lock()
+	if !connected(a.cfg, "jira") {
+		a.mu.Unlock()
+		return nil
+	}
+	a.data.BySource["jira"] = d
+	a.data.TicketsAt = a.now().UTC()
+	err := a.save()
+	a.mu.Unlock()
+	a.emit("state", a.state())
+	return err
 }
 
 // unseen returns items that need the user and were not announced before.
@@ -257,6 +304,22 @@ func (a *App) prune() {
 			if a.now().Sub(t) > 60*24*time.Hour {
 				delete(m, id)
 			}
+		}
+	}
+}
+
+// dropReviews forgets the reviews of pull requests that are no longer listed.
+// A host that could not be checked keeps its old list, so nothing is lost then.
+func (a *App) dropReviews() {
+	listed := map[string]bool{}
+	for _, d := range a.data.BySource {
+		for _, p := range d.PRs {
+			listed[prKey(p)] = true
+		}
+	}
+	for id, r := range a.data.Reviews {
+		if !listed[id] && r.Status != "busy" {
+			delete(a.data.Reviews, id)
 		}
 	}
 }
@@ -351,7 +414,10 @@ func (a *App) checkCode(ctx context.Context, cfg Config, name string, since time
 			p := &prs[i]
 			p.Tickets = ticketKeys(known, p.Branch, p.Title)
 			forTicket := slices.ContainsFunc(p.Tickets, func(k string) bool { return mine[k] })
-			if !p.Mine && !p.reviewWanted && !forTicket {
+			a.mu.Lock()
+			reviewed := a.data.Reviews[prKey(*p)] != nil // so you can still answer it
+			a.mu.Unlock()
+			if !p.Mine && !p.ReviewWanted && !forTicket && !reviewed {
 				continue
 			}
 			if p.State == "open" {
@@ -388,7 +454,7 @@ func (a *App) visible() []Item {
 func (a *App) state() State {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s := State{Items: a.visible(), Tickets: []Ticket{}, PRs: []PullRequest{}, Errors: map[string]string{}, LastSync: a.data.LastSync, NextSync: a.next, Syncing: a.syncing}
+	s := State{Items: a.visible(), Tickets: []Ticket{}, PRs: []PullRequest{}, Errors: map[string]string{}, LastSync: a.data.LastSync, TicketsAt: a.data.TicketsAt, NextSync: a.next, Syncing: a.syncing, Reviews: maps.Clone(a.data.Reviews), AutoLog: append([]AutoDone{}, a.data.AutoLog...)}
 	for _, name := range []string{"slack", "jira", "bitbucket", "github"} {
 		if d := a.data.BySource[name]; d != nil {
 			s.Tickets = append(s.Tickets, d.Tickets...)

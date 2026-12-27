@@ -72,6 +72,8 @@ Safa works with Jira Cloud. Atlassian tokens last one year at most.
 
 If GitHub does not list **Checks**, Safa may not see GitHub Actions results in private repositories. A [classic token](https://github.com/settings/tokens/new) with the `repo` scope shows them, but it reaches every repository you can open.
 
+Safa also uses these permissions to comment on, approve and request changes to pull requests, when you press those buttons or set auto review to do it.
+
 ## Repositories
 
 Press **Add a repository** and choose a folder on your computer that is a git clone. Safa puts worktrees in a folder beside it: tickets for `payments-api` go in `payments-api-worktrees`. Pushing uses your own git sign-in, not these tokens.

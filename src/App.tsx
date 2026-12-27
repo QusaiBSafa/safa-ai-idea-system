@@ -1,9 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Boot, type State, type Work, type Worktree } from "./api";
 import { CatchUp } from "./CatchUp";
+import { CloseDialog, ClosedToast, ClosedTrees } from "./closing";
 import { Connect } from "./Connect";
-import { needsYou, worktreeFor } from "./logic";
+import { needsYou, openTree, toReview } from "./logic";
+import { AutoReview } from "./AutoReview";
+import { Reviews } from "./Reviews";
 import { listenForExits, useSessions } from "./terminals";
 import { TicketScreen } from "./TicketScreen";
 import { Tickets } from "./Tickets";
@@ -16,6 +19,10 @@ export function App() {
   const [trees, setTrees] = useState<Worktree[]>([]);
   const [screen, go] = useState<Screen>({ name: "catchup" });
   const [problem, setProblem] = useState("");
+  const [toast, setToast] = useState("");
+  // Slow work saves its result later, so it must add to what is saved by then.
+  const latest = useRef(work);
+  latest.current = work;
 
   const run = useCallback(async <T,>(task: () => Promise<T>) => {
     try {
@@ -73,9 +80,11 @@ export function App() {
     run,
     reload,
     reloadTrees,
+    announceClosed: setToast,
     saveWork: (key, change) => {
-      const next = { ...work[key], ...change };
-      setWork((w) => ({ ...w, [key]: { ...w[key], ...change } }));
+      const next = { ...latest.current[key], ...change };
+      latest.current = { ...latest.current, [key]: next };
+      setWork(latest.current);
       void run(() => api.saveWork(key, next));
     },
     saveSettings: (settings) => {
@@ -93,10 +102,13 @@ export function App() {
           <main>
             {screen.name === "catchup" && <CatchUp />}
             {screen.name === "tickets" && <Tickets />}
+            {screen.name === "reviews" && <Reviews />}
+            {screen.name === "auto" && <AutoReview />}
             {screen.name === "ticket" && <TicketScreen key={screen.key} id={screen.key} />}
           </main>
         </div>
       )}
+      {toast && screen.name !== "connect" && <ClosedToast ticket={toast} dismiss={() => setToast("")} />}
       {notice}
     </SafaContext>
   );
@@ -104,12 +116,15 @@ export function App() {
 
 function Sidebar({ screen }: { screen: Screen }) {
   const { state, trees, work, go, connected, settings, tools } = useSafa();
+  const [closing, setClosing] = useState<string>();
   const sessions = useSessions();
   const open = state.tickets.flatMap((t) => {
-    const w = worktreeFor(trees, t.key, work[t.key]?.path);
-    return w ? [{ t, running: sessions.filter((s) => s.path === w.path && !s.closed).length }] : [];
+    const w = openTree(trees, t.key, work[t.key]);
+    return w ? [{ t, w, running: sessions.filter((s) => s.path === w.path && !s.closed).length }] : [];
   });
+  const closingTicket = open.find((o) => o.t.key === closing);
   const count = needsYou(state.items);
+  const waiting = toReview(state).filter((p) => p.reviewWanted).length;
   const ai = settings.ai === "codex" ? "Codex" : "Claude Code";
   const wanted = connected.filter((c) => c !== "ai").length;
   const broken = Object.keys(state.errors).length;
@@ -122,27 +137,39 @@ function Sidebar({ screen }: { screen: Screen }) {
           Catch-up
           {count > 0 && <span className="count wait">{count}</span>}
         </button>
-        <button type="button" aria-current={screen.name !== "catchup" ? "page" : undefined} onClick={() => go({ name: "tickets" })}>
+        <button type="button" aria-current={screen.name === "tickets" || screen.name === "ticket" ? "page" : undefined} onClick={() => go({ name: "tickets" })}>
           <Icon name="list" size={18} />
           Tickets
           <span className="count">{state.tickets.length}</span>
+        </button>
+        <button type="button" aria-current={screen.name === "reviews" || screen.name === "auto" ? "page" : undefined} onClick={() => go({ name: "reviews" })}>
+          <Icon name="eye" size={18} />
+          Reviews
+          {waiting > 0 && <span className="count wait">{waiting}</span>}
         </button>
       </nav>
       {open.length > 0 && (
         <nav aria-label="Open worktrees" className="trees">
           <h2>Open worktrees</h2>
           {open.map(({ t, running }) => (
-            <button key={t.key} type="button" aria-current={screen.name === "ticket" && screen.key === t.key ? "true" : undefined} onClick={() => go({ name: "ticket", key: t.key })}>
-              <b>
-                <i className={running ? "live" : ""} />
-                {t.key}
-              </b>
-              <span>{t.title}</span>
-              <small>{running ? `${running} ${running === 1 ? "terminal" : "terminals"} running` : "Idle"}</small>
-            </button>
+            <div key={t.key} className="tree-row">
+              <button type="button" aria-current={screen.name === "ticket" && screen.key === t.key ? "true" : undefined} onClick={() => go({ name: "ticket", key: t.key })}>
+                <b>
+                  <i className={running ? "live" : ""} />
+                  {t.key}
+                </b>
+                <span>{t.title}</span>
+                <small>{running ? `${running} ${running === 1 ? "terminal" : "terminals"} running` : "Idle"}</small>
+              </button>
+              <button type="button" className="icon" aria-label={`Close the worktree for ${t.key}`} onClick={() => setClosing(t.key)}>
+                <Icon name="close" size={14} />
+              </button>
+            </div>
           ))}
         </nav>
       )}
+      <ClosedTrees />
+      {closingTicket && <CloseDialog ticket={closingTicket.t} tree={closingTicket.w} done={() => setClosing(undefined)} />}
       <div className="foot">
         <button type="button" onClick={() => go({ name: "connect" })}>
           <Icon name="plug" size={18} />

@@ -1,6 +1,10 @@
+mod files;
+mod fixes;
 mod git;
 mod service;
+mod sessions;
 mod settings;
+mod skills;
 mod term;
 mod tools;
 
@@ -30,10 +34,15 @@ struct Safa {
     work: Mutex<Work>,
     service: service::Service,
     terminals: term::Terminals,
+    fixes: fixes::Saved,
     problem: Mutex<Option<String>>,
 }
 
 impl Safa {
+    fn sessions(&self) -> PathBuf {
+        self.dir.join("sessions")
+    }
+
     fn configure(&self) -> Result<Value, String> {
         let params = json!({
             "settings": *self.settings.lock().unwrap(),
@@ -96,8 +105,8 @@ fn boot(safa: State<Safa>) -> Result<Boot, String> {
 }
 
 /// Requests that the window may send to the service as they are.
-const ALLOWED: [&str; 11] =
-    ["state", "sync", "item.done", "item.snooze", "item.reply", "item.draft", "ticket.get", "ticket.comment", "ticket.move", "workflow.suggest", "pr.create"];
+const ALLOWED: [&str; 18] =
+    ["state", "sync", "tickets.refresh", "reproduce.prompt", "skills.suggest", "review.start", "review.post", "review.verdict", "review.clear", "item.done", "item.snooze", "item.reply", "item.draft", "ticket.get", "ticket.comment", "ticket.move", "workflow.suggest", "pr.create"];
 
 #[tauri::command(async)]
 fn service(safa: State<Safa>, method: String, params: Value) -> Result<Value, String> {
@@ -110,6 +119,16 @@ fn service(safa: State<Safa>, method: String, params: Value) -> Result<Value, St
 #[tauri::command(async)]
 fn set_preferences(safa: State<Safa>, ai: String, ai_auth: String, schedule: String, daily_at: String, auto_switch: bool) -> Result<(), String> {
     safa.change(|s| (s.ai, s.ai_auth, s.schedule, s.daily_at, s.auto_switch) = (ai, ai_auth, schedule, daily_at, auto_switch))
+}
+
+#[tauri::command(async)]
+fn set_review(safa: State<Safa>, review: settings::Review) -> Result<(), String> {
+    safa.change(|s| s.review = review)
+}
+
+#[tauri::command(async)]
+fn set_auto_review(safa: State<Safa>, auto_review: settings::AutoReview) -> Result<(), String> {
+    safa.change(|s| s.auto_review = auto_review)
 }
 
 /// Tests a token, and saves it only when the service accepts it.
@@ -208,30 +227,103 @@ fn git_push(safa: State<Safa>, path: String) -> Result<(), String> {
     git::push(&dir, &repo.base)
 }
 
-/// Opens a terminal. `kind` is "shell", "step" (runs `prompt`) or "login".
 #[tauri::command(async)]
+fn changed_files(safa: State<Safa>, path: String, against: String) -> Result<Vec<files::Changed>, String> {
+    let (dir, repo) = safa.folder(&path)?;
+    files::changed_files(&dir, &repo.base, &against)
+}
+
+#[tauri::command(async)]
+fn file_diff(safa: State<Safa>, path: String, file: String, against: String) -> Result<String, String> {
+    let (dir, repo) = safa.folder(&path)?;
+    files::file_diff(&dir, &repo.base, &file, &against)
+}
+
+#[tauri::command(async)]
+fn list_files(safa: State<Safa>, path: String) -> Result<Vec<String>, String> {
+    files::list_files(&safa.folder(&path)?.0)
+}
+
+#[tauri::command(async)]
+fn read_file(safa: State<Safa>, path: String, file: String) -> Result<String, String> {
+    files::read_file(&safa.folder(&path)?.0, &file)
+}
+
+#[tauri::command(async)]
+fn find_symbols(safa: State<Safa>, path: String, query: String) -> Result<Vec<files::Found>, String> {
+    files::find_symbols(&safa.folder(&path)?.0, &query)
+}
+
+#[tauri::command(async)]
+fn open_in_editor(app: AppHandle, safa: State<Safa>, path: String, file: String) -> Result<(), String> {
+    let (dir, _) = safa.folder(&path)?;
+    let full = files::inside(&dir, &file)?;
+    for name in files::EDITORS {
+        if let Ok(program) = which::which_in(name, Some(&safa.path), &dir) {
+            // A program found inside the worktree belongs to the project, not to the user.
+            if program.starts_with(&dir) {
+                continue;
+            }
+            let mut cmd = std::process::Command::new(program);
+            cmd.arg(&full).env("PATH", &safa.path);
+            let mut child = git::quiet(&mut cmd).spawn().map_err(|e| format!("The editor did not start: {e}"))?;
+            std::thread::spawn(move || child.wait());
+            return Ok(());
+        }
+    }
+    app.opener().reveal_item_in_dir(full).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+struct Opened {
+    id: u32,
+    /// The record of a step, which holds its documents and errors.
+    session: Option<String>,
+}
+
+/// Opens a terminal. `kind` is "shell", "step" or "reproduce" (both run
+/// `prompt`), or "login".
+#[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 fn term_open(
     app: AppHandle,
     safa: State<Safa>,
     kind: String,
     path: String,
     prompt: String,
+    ticket: String,
+    name: String,
     cols: u16,
     rows: u16,
     output: Channel<Response>,
-) -> Result<u32, String> {
+) -> Result<Opened, String> {
     let s = safa.settings.lock().unwrap().clone();
+    let is_step = kind == "step" || kind == "reproduce";
+    let mut session = None;
     let (dir, launch) = match kind.as_str() {
         "login" => (app.path().home_dir().map_err(|e| e.to_string())?, Some(tools::login(&s.ai, &safa.tools)?)),
-        "step" => (safa.folder(&path)?.0, Some(tools::step(&s.ai, &safa.tools, &prompt)?)),
+        "step" | "reproduce" => {
+            let dir = safa.folder(&path)?.0;
+            let (id, record) = sessions::create(&safa.sessions(), &ticket, &name, &path)?;
+            let reproduce = kind == "reproduce";
+            let hooks = record.join("settings.json");
+            let run = tools::Run { id: &id, output: &record.join("output"), settings: &hooks, reproduce, chrome: reproduce && s.ai_auth == "plan" };
+            let launch = service::program()
+                .and_then(|safad| settings::store(&hooks, &sessions::hook_settings(&safad, &record.join("events.jsonl"))))
+                .and_then(|_| tools::step(&s.ai, &safa.tools, &prompt, &run))
+                .inspect_err(|_| drop(std::fs::remove_dir_all(&record)))?;
+            session = Some((id, record));
+            (dir, Some(launch))
+        }
         _ => (safa.folder(&path)?.0, None),
     };
     let secret = safa.secrets.lock().unwrap().get("ai").cloned();
-    let key = match (&secret, s.ai_auth.as_str(), kind.as_str()) {
-        (Some(k), "key", "step") => Some((if s.ai == "codex" { "CODEX_API_KEY" } else { "ANTHROPIC_API_KEY" }, k.as_str())),
+    let key = match (&secret, s.ai_auth.as_str(), is_step) {
+        (Some(k), "key", true) => Some((if s.ai == "codex" { "CODEX_API_KEY" } else { "ANTHROPIC_API_KEY" }, k.as_str())),
         _ => None,
     };
-    safa.terminals.open(
+    let record = session.as_ref().map(|(_, dir)| dir.clone());
+    let opened = safa.terminals.open(
         &dir,
         launch,
         &safa.path,
@@ -239,8 +331,87 @@ fn term_open(
         cols,
         rows,
         move |bytes| drop(output.send(Response::new(bytes))),
-        move |id, code| drop(app.emit("term-exit", json!({ "id": id, "code": code }))),
-    )
+        move |id, code| {
+            if let Some(record) = record {
+                sessions::ended(&record, code);
+            }
+            drop(app.emit("term-exit", json!({ "id": id, "code": code })))
+        },
+    );
+    match opened {
+        Ok(id) => Ok(Opened { id, session: session.map(|(id, _)| id) }),
+        Err(e) => {
+            if let Some((_, record)) = session {
+                let _ = std::fs::remove_dir_all(record);
+            }
+            Err(e)
+        }
+    }
+}
+
+#[tauri::command(async)]
+fn list_skills(app: AppHandle, safa: State<Safa>, path: String) -> Result<Vec<skills::Skill>, String> {
+    let (dir, repo) = safa.folder(&path)?;
+    Ok(skills::list(&dir, Path::new(&repo.path), &claude_dir(&app)?))
+}
+
+/// The user's Claude Code folder.
+fn claude_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    match std::env::var_os("CLAUDE_CONFIG_DIR") {
+        Some(dir) => Ok(dir.into()),
+        None => Ok(app.path().home_dir().map_err(|e| e.to_string())?.join(".claude")),
+    }
+}
+
+#[tauri::command(async)]
+fn session_errors(safa: State<Safa>, ticket: String, session: String) -> sessions::Errors {
+    sessions::errors(&safa.sessions(), &ticket, &session, sessions::now())
+}
+
+#[tauri::command(async)]
+fn suggest_fix(app: AppHandle, safa: State<Safa>, path: String, error: String) -> Result<Value, String> {
+    let (dir, repo) = safa.folder(&path)?;
+    let claude = claude_dir(&app)?;
+    let found = skills::list(&dir, Path::new(&repo.path), &claude);
+    let global = std::fs::read_to_string(claude.join("CLAUDE.md")).unwrap_or_default();
+    safa.service.call("fix.suggest", json!({ "path": dir, "error": error, "skills": found, "text": global }))
+}
+
+#[tauri::command(async)]
+fn save_fix(app: AppHandle, safa: State<Safa>, path: String, file: String, old: String, new: String) -> Result<(), String> {
+    safa.fixes.save(&safa.folder(&path)?.0, &claude_dir(&app)?, &file, &old, &new)
+}
+
+#[tauri::command(async)]
+fn undo_fix(app: AppHandle, safa: State<Safa>, path: String, file: String) -> Result<(), String> {
+    safa.fixes.undo(&safa.folder(&path)?.0, &claude_dir(&app)?, &file)
+}
+
+#[tauri::command(async)]
+fn list_outputs(safa: State<Safa>, ticket: String) -> Vec<sessions::Item> {
+    sessions::outputs(&safa.sessions(), &ticket)
+}
+
+#[tauri::command(async)]
+fn read_output(safa: State<Safa>, ticket: String, session: String, file: String) -> Result<String, String> {
+    sessions::read_output(&safa.sessions(), &ticket, &session, &file)
+}
+
+#[tauri::command(async)]
+fn session_report(safa: State<Safa>, ticket: String, session: String) -> Result<sessions::Report, String> {
+    sessions::report(&safa.sessions(), &ticket, &session)
+}
+
+#[tauri::command(async)]
+fn open_output_folder(app: AppHandle, safa: State<Safa>, ticket: String, session: String) -> Result<(), String> {
+    let dir = sessions::folder(&safa.sessions(), &ticket, &session)?.join("output");
+    app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn attach_output(safa: State<Safa>, ticket: String, session: String, file: String) -> Result<(), String> {
+    let path = sessions::output_file(&safa.sessions(), &ticket, &session, &file)?;
+    safa.service.call("ticket.attach", json!({ "key": ticket, "path": path })).map(drop)
 }
 
 #[tauri::command(async)]
@@ -282,6 +453,10 @@ fn notify(app: &AppHandle, items: &Value) {
     } else {
         (format!("{} new things need you", items.len()), "Open Safa to see them.".to_string())
     };
+    announce(app, &title, &body);
+}
+
+fn announce(app: &AppHandle, title: &str, body: &str) {
     let _ = app.notification().builder().title(title).body(body).show();
 }
 
@@ -291,6 +466,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let service = service::Service::start(move |event, data| {
         if event == "new-items" {
             notify(&handle, &data);
+        }
+        if event == "notice" {
+            announce(&handle, data["title"].as_str().unwrap_or_default(), data["body"].as_str().unwrap_or_default());
         }
         let _ = handle.emit(event, data);
     })?;
@@ -304,10 +482,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         work: Mutex::new(settings::load(&dir.join("work.json"))),
         service,
         terminals: Default::default(),
+        fixes: Default::default(),
         problem: Mutex::new(problem),
         dir,
     };
     safa.configure()?;
+    sessions::tidy(&safa.sessions());
     app.manage(safa);
 
     // With a tray icon, closing the window keeps the scheduled checks running.
@@ -351,6 +531,8 @@ pub fn run() {
             boot,
             service,
             set_preferences,
+            set_review,
+            set_auto_review,
             connect,
             disconnect,
             add_repo,
@@ -363,6 +545,22 @@ pub fn run() {
             git_status,
             git_diff,
             git_push,
+            changed_files,
+            file_diff,
+            list_files,
+            read_file,
+            find_symbols,
+            open_in_editor,
+            list_skills,
+            session_errors,
+            suggest_fix,
+            save_fix,
+            undo_fix,
+            list_outputs,
+            read_output,
+            session_report,
+            open_output_folder,
+            attach_output,
             term_open,
             term_write,
             term_resize,

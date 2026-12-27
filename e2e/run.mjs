@@ -22,21 +22,53 @@ sh("git", ["init", "-q", "--bare", "-b", "main", "server/acme/payments-api.git"]
 for (const [k, v] of [["user.name", "Test"], ["user.email", "test@example.test"], ["core.sshCommand", ssh], ["init.defaultBranch", "main"], ["commit.gpgsign", "false"]]) sh("git", ["config", "--global", k, v]);
 sh("git", ["init", "-q", repo]);
 writeFileSync(join(repo, "keys.go"), "package keys\n");
+mkdirSync(join(repo, ".claude/skills/run-app"), { recursive: true });
+writeFileSync(join(repo, ".claude/skills/run-app/SKILL.md"), "---\nname: run-app\ndescription: Start the services and the web app.\n---\n");
 sh("git", ["remote", "add", "origin", "git@bitbucket.org:acme/payments-api.git"], repo);
 sh("git", ["add", "."], repo);
 sh("git", ["commit", "-q", "-m", "First"], repo);
 sh("git", ["push", "-q", "-u", "origin", "main"], repo);
+
+writeFileSync(join(home, "hook.cjs"), `const { hooks } = JSON.parse(require("fs").readFileSync(process.argv[2]));
+const { command, args } = hooks.PostToolUseFailure[0].hooks[0];
+const event = { hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: { command: "npm test" }, error: "Exit code 1\\nnpm: no test script" };
+require("child_process").execFileSync(command, args, { input: JSON.stringify(event) });
+`);
 
 // A stand-in for Claude Code. It answers drafts, and makes one commit in a step.
 const bin = join(home, "bin");
 mkdirSync(bin);
 writeFileSync(join(bin, "claude"), `#!/bin/sh
 if [ "$1" = "-p" ]; then
-  if grep -q "Suggest a workflow"; then echo '[{"name":"Plan the expiry warning","prompt":"Read keys.go for PAY-493."},{"name":"Send the email","prompt":"Write PAY-493."}]'
-  else echo "I suggest 72 hours, with longer gaps after the first few tries."; fi
+  asked=$(cat)
+  case "$asked" in
+    *"Suggest a workflow"*) echo '[{"name":"Plan the expiry warning","prompt":"Read keys.go for PAY-493."},{"name":"Send the email","prompt":"Write PAY-493."}]' ;;
+    *"to reproduce the issue"*) echo 'Reproduce PAY-493 (Warn before an API key expires). Do not change any code.' ;;
+    *'"findings"'*) echo '{"summary":"Keeps the currency rates for an hour.","decision":"comment","findings":[{"severity":"serious","path":"keys.go","line":2,"comment":"The map is never emptied."}]}' ;;
+    *"suggest one small change"*) echo '{"why":"This repository has no npm tests.","file":"CLAUDE.md","old":"","new":"Run go test, not npm test.","note":"Claude reads this before it tests."}' ;;
+    *) echo "I suggest 72 hours, with longer gaps after the first few tries." ;;
+  esac
   exit 0
 fi
 echo "Working on: $1" | head -1
+prompt=$1
+out=
+settings=
+while [ $# -gt 0 ]; do
+  [ "$1" = "--add-dir" ] && out=$2
+  [ "$1" = "--settings" ] && settings=$2
+  shift
+done
+# A command fails, and Claude Code would run the session's hook.
+node ${join(home, "hook.cjs")} "$settings"
+printf '# Plan for the expiry warning\\n\\n1. Email the owner **14 days** before.\\n' > "$out/plan.md"
+case "$prompt" in
+  *result.json*)
+    printf 'done: The api service is running\\n' > "$out/progress.md"
+    cp ${resolve("src-tauri/icons/icon.png")} "$out/key-page.png"
+    echo '{"happened":true,"summary":"No warning is sent before a key expires.","screenshots":[{"file":"key-page.png","title":"Key page","caption":"The key expires tomorrow."}]}' > "$out/result.json"
+    sleep 600 ;;
+esac
 printf 'package keys\\n\\nconst WarnDays = 14\\n' > keys.go
 git add keys.go && git commit -q -m "Warn 14 days before a key expires" && echo "Committed."
 `);
@@ -72,6 +104,12 @@ async function press(name, within = "body") {
     ),
   );
 }
+/** Clicks the checkbox or radio button with this label. */
+async function tick(text) {
+  await until(`label "${text}"`, () =>
+    js(`const l = [...document.querySelectorAll("label")].find((l) => l.innerText.trim().startsWith(arguments[0])); l?.click(); return !!l;`, text),
+  );
+}
 /** Types with real key events into the field with this label. */
 async function type(label, text) {
   const id = await js(
@@ -93,7 +131,7 @@ try {
   const open = async () => {
     const s = await call("POST", "/session", { capabilities: { alwaysMatch: { "tauri:options": { application: app } } } });
     session = `/session/${s.sessionId}`;
-    await call("POST", `${session}/window/rect`, { width: 1440, height: 900 }).catch(() => {});
+    await call("POST", `${session}/window/rect`, { width: Number(process.env.SAFA_E2E_WIDTH ?? 1440), height: Number(process.env.SAFA_E2E_HEIGHT ?? 900) }).catch(() => {});
   };
   await open();
 
@@ -170,6 +208,93 @@ try {
   await see("Pull request #330", 20);
   await see("Running");
   await shot("7-pull-request");
+
+  // What changed, and the files of the worktree.
+  await press("Changes");
+  await see("Side by side");
+  await see("const WarnDays = 14");
+  await shot("8-changes-tab");
+  await press("Side by side");
+  await press("Open in Files");
+  await see("In this file");
+  await see("Open in your editor");
+  await shot("9-files-tab");
+  await press("Work");
+  assert.equal(await js(`return document.querySelectorAll(".term-tabs span").length`), 2, "terminals survive a change of view");
+
+  // Skills, reproducing the issue, and what the sessions made.
+  await press("Skills");
+  await see("/run-app");
+  await shot("10-skills");
+  await press("Steps");
+  await press("Reproduce the issue");
+  await see("The issue happened", 20);
+  await shot("11-reproduced");
+  await press("See 1 screenshot");
+  await see("The key expires tomorrow.");
+  await shot("12-output");
+  await press("Add to Jira ticket");
+  await see("Added to PAY-493");
+  assert.ok(sent.some((s) => s.path.endsWith("/issue/PAY-493/attachments")), "the screenshot goes to Jira");
+  await press("Plan for the expiry warning");
+  await see("Email the owner 14 days before.");
+  await shot("13-document");
+  // The errors of the sessions, and a fix for future runs.
+  await press("Errors");
+  await see("npm: no test script");
+  await press("Fix for future runs");
+  await see("Suggested change to");
+  await shot("14-error");
+  await press("Save for future runs");
+  await see("Saved in CLAUDE.md");
+  assert.equal(readFileSync(join(tree, "CLAUDE.md"), "utf8"), "Run go test, not npm test.\n");
+  await shot("15-fixed");
+  await press("Undo");
+  await until("the file to go", () => !readdirSync(tree).includes("CLAUDE.md"));
+  await press("Work");
+
+  // Close the worktree, and open it again.
+  await press("Close worktree");
+  await see("Close the worktree for PAY-493?");
+  await shot("16-close");
+  await press("Close worktree", "dialog");
+  await see("The worktree for PAY-493 is closed.");
+  await see("Closed 1");
+  await press("Refresh");
+  await see("Updated just now.");
+  await shot("17-closed");
+  await press("Reopen", ".toast");
+  await see("Pull request #330");
+  assert.equal(readFileSync(join(tree, "keys.go"), "utf8").includes("WarnDays"), true, "closing keeps the folder");
+
+  // Review somebody else's pull request, post a comment and approve.
+  await press("Reviews");
+  await see("Cache currency rates for one hour");
+  await press("Change settings");
+  await press("Comments for the pull request");
+  await shot("18-reviews");
+  await press("Review", "section[aria-label='Pull request']");
+  await see("Comments ready to post", 30);
+  assert.ok(!sent.some((s) => s.path.endsWith("/318/comments")), "a review posts nothing by itself");
+  await shot("19-review");
+  await press("Post 1 comment");
+  await until("the comment", () => sent.some((s) => s.path.endsWith("/318/comments") && s.body.inline?.to === 2));
+  await press("Approve");
+  await see("You approved it.");
+  assert.ok(sent.some((s) => s.path.endsWith("/318/approve")));
+  await shot("20-approved");
+
+  // Turn auto review on. Nothing that already waits is reviewed.
+  await press("Auto review is off");
+  await see("Auto review is off. You start each review yourself.");
+  await press("On");
+  await see("Choose at least one repository to start.");
+  await tick("payments-api");
+  await tick("Post comments, then approve or request changes");
+  await see("leaves the rest to you");
+  await shot("21-auto-review");
+  await press("‹ Reviews");
+  await see("Auto review is on");
 
   // After a restart, everything is still there, and no token is in a file.
   await call("DELETE", session);

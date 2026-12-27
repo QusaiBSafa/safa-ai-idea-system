@@ -15,6 +15,8 @@ pub struct Settings {
     pub jira: Site,
     pub bitbucket: Site,
     pub repos: Vec<Repo>,
+    pub review: Review,
+    pub auto_review: AutoReview,
 }
 
 impl Default for Settings {
@@ -28,6 +30,74 @@ impl Default for Settings {
             jira: Site::default(),
             bitbucket: Site::default(),
             repos: vec![],
+            review: Review::default(),
+            auto_review: AutoReview::default(),
+        }
+    }
+}
+
+/// How a pull request is reviewed, unless the user changes it for one review.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Review {
+    pub model: String,
+    pub effort: String,
+    /// "terminal" for a summary, or "comments".
+    pub show: String,
+    pub prompt: String,
+}
+
+impl Default for Review {
+    fn default() -> Self {
+        Self {
+            model: "sonnet".into(),
+            effort: "medium".into(),
+            show: "terminal".into(),
+            prompt: "Give a high level review of this pull request. Say what it changes, whether the approach is right, and what could break. Skip small style points.".into(),
+        }
+    }
+}
+
+/// Reviews that start by themselves. Off until the user turns them on.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AutoReview {
+    pub on: bool,
+    /// "wait", "comment" or "decide".
+    pub after: String,
+    pub max_lines: u32,
+    /// "serious", "any" or "never".
+    pub request_when: String,
+    pub rules: Vec<Rule>,
+    pub prompt: String,
+    pub model: String,
+    pub effort: String,
+    /// Folders of connected repositories. None means that nothing is reviewed.
+    pub repos: Vec<String>,
+    pub skip_drafts: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Rule {
+    pub name: String,
+    pub on: bool,
+}
+
+impl Default for AutoReview {
+    fn default() -> Self {
+        let rules = [("Bugs and broken cases", true), ("Security", true), ("Missing tests", true), ("Money and rounding", true), ("Speed", false), ("Clear names", false)];
+        Self {
+            on: false,
+            after: "wait".into(),
+            max_lines: 200,
+            request_when: "serious".into(),
+            rules: rules.map(|(name, on)| Rule { name: name.into(), on }).into(),
+            prompt: "Review this pull request as a senior engineer on this team. Explain each problem in one or two sentences, and suggest a fix. Do not comment on formatting.".into(),
+            model: "sonnet".into(),
+            effort: "medium".into(),
+            repos: vec![],
+            skip_drafts: true,
         }
     }
 }

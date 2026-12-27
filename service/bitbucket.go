@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ type bbPull struct {
 	UpdatedOn   time.Time `json:"updated_on"`
 	Source      bbEnd     `json:"source"`
 	Destination bbEnd     `json:"destination"`
+	Draft       bool      `json:"draft"`
 	Links       struct {
 		HTML struct {
 			Href string `json:"href"`
@@ -35,6 +37,7 @@ type bbPull struct {
 		User     bbUser `json:"user"`
 		Role     string `json:"role"`
 		Approved bool   `json:"approved"`
+		State    string `json:"state"`
 	} `json:"participants"`
 }
 
@@ -42,6 +45,9 @@ type bbEnd struct {
 	Branch struct {
 		Name string `json:"name"`
 	} `json:"branch"`
+	Commit struct {
+		Hash string `json:"hash"`
+	} `json:"commit"`
 }
 
 func newBitbucket(base, email, token string) (*bitbucket, error) {
@@ -94,6 +100,7 @@ func (b *bitbucket) convert(repo string, p bbPull) PullRequest {
 		Host: "bitbucket", Repo: repo, Number: p.ID, Title: p.Title, URL: p.Links.HTML.Href, Branch: p.Source.Branch.Name,
 		Base: p.Destination.Branch.Name, Author: p.Author.DisplayName, Mine: p.Author.UUID == b.me, State: strings.ToLower(p.State),
 		Build: "none", Conflicts: "unknown", WaitingFor: []string{}, Comments: []PRComment{}, Tickets: []string{}, Updated: p.UpdatedOn,
+		Draft: p.Draft, Head: p.Source.Commit.Hash,
 	}
 	for _, x := range p.Participants {
 		if x.Approved {
@@ -105,7 +112,7 @@ func (b *bitbucket) convert(repo string, p bbPull) PullRequest {
 		pr.Reviewers++
 		if !x.Approved {
 			pr.WaitingFor = append(pr.WaitingFor, x.User.DisplayName)
-			pr.reviewWanted = pr.reviewWanted || (x.User.UUID == b.me && !pr.Mine)
+			pr.ReviewWanted = pr.ReviewWanted || (x.User.UUID == b.me && !pr.Mine && x.State != "changes_requested")
 		}
 	}
 	return pr
@@ -188,12 +195,16 @@ func (b *bitbucket) details(ctx context.Context, pr *PullRequest) error {
 
 	var diff struct {
 		Values []struct {
-			Status string `json:"status"`
+			Status  string `json:"status"`
+			Added   int    `json:"lines_added"`
+			Removed int    `json:"lines_removed"`
 		} `json:"values"`
 	}
 	if b.api.get(ctx, path+"/diffstat", url.Values{"pagelen": {"200"}}, &diff) == nil {
 		pr.Conflicts = "no"
+		pr.Added, pr.Removed, pr.Files = 0, 0, len(diff.Values)
 		for _, d := range diff.Values {
+			pr.Added, pr.Removed = pr.Added+d.Added, pr.Removed+d.Removed
 			if strings.Contains(d.Status, "conflict") {
 				pr.Conflicts = "yes"
 			}
@@ -224,4 +235,49 @@ func worst(states []string) string {
 		}
 	}
 	return result
+}
+
+func (b *bitbucket) pullPath(repo string, number int) string {
+	return "/repositories/" + repoPath(repo) + "/pullrequests/" + itoa(number)
+}
+
+func (b *bitbucket) head(ctx context.Context, repo string, number int) (string, error) {
+	var p bbPull
+	err := b.api.get(ctx, b.pullPath(repo, number), nil, &p)
+	if err == nil && p.Source.Commit.Hash == "" {
+		err = errors.New("Bitbucket did not say which commit is the latest.")
+	}
+	return p.Source.Commit.Hash, err
+}
+
+func (b *bitbucket) diff(ctx context.Context, repo string, number int) (string, error) {
+	var raw []byte
+	err := b.api.send(ctx, http.MethodGet, b.pullPath(repo, number)+"/diff", nil, nil, map[string]string{"Accept": "text/plain"}, &raw)
+	return string(raw), err
+}
+
+// comment posts one comment at a time, so a retry does not post any twice.
+func (b *bitbucket) comment(ctx context.Context, repo string, number int, _, _ string, comments []Comment, posted func(int)) error {
+	for i, c := range comments {
+		body := map[string]any{"content": map[string]string{"raw": c.named()}}
+		if c.OnLine {
+			body = map[string]any{"content": map[string]string{"raw": c.Body}, "inline": map[string]any{"path": c.Path, "to": c.Line}}
+		}
+		if err := b.api.post(ctx, b.pullPath(repo, number)+"/comments", body, nil); err != nil {
+			return err
+		}
+		posted(i)
+	}
+	return nil
+}
+
+func (b *bitbucket) verdict(ctx context.Context, repo string, number int, _, verdict, body string) error {
+	// Bitbucket takes no text with a verdict, so it goes as a comment first.
+	if body != "" {
+		if err := b.comment(ctx, repo, number, "", "", []Comment{{Body: body}}, func(int) {}); err != nil {
+			return err
+		}
+	}
+	end := map[string]string{"approve": "/approve", "request_changes": "/request-changes"}[verdict]
+	return b.api.post(ctx, b.pullPath(repo, number)+end, nil, nil)
 }

@@ -9,8 +9,14 @@ A desktop app for Linux, Windows and macOS that shows what needs you across Slac
 - **Catch-up:** checks every hour or every day, and lists the messages, comments, reviews and failed builds that wait for you.
 - **Replies:** Claude or ChatGPT can draft a reply. Nothing is sent until you press Send.
 - **Tickets:** lists the Jira tickets assigned to you, with their pull requests and the next thing to do.
-- **Worktrees and terminals:** one button makes a worktree for a ticket and switches to it. Each ticket can have several terminals.
+- **Worktrees and terminals:** one button makes a worktree for a ticket and switches to it. Each ticket can have several terminals. A finished worktree can be closed, and reopened later.
 - **Workflows:** suggests the steps to finish a ticket, and runs each step in Claude Code or Codex.
+- **Changes and files:** shows what a ticket changed, one file at a time, and lets you read the worktree and find a class or function.
+- **Skills:** lists the skills and commands of the repository and your own, each with a prompt for the ticket.
+- **Reproduce and output:** writes a prompt that reproduces a ticket's issue in the running app, and keeps the plans and screenshots that Claude makes. You can add them to the Jira ticket.
+- **Errors:** records failed commands and long waits for permission in Claude sessions that Safa starts, and suggests a change to CLAUDE.md, a skill or settings so the next run goes better. You see it before it is saved.
+- **Reviews:** lists the pull requests that wait for your review, and reviews one when you press the button, as a summary or as comments that you choose and post. You approve or request changes yourself.
+- **Auto review:** off until you turn it on. It reviews pull requests that newly ask for your review, in the repositories you choose, and by default posts nothing. You can let it post comments, or also approve and request changes by rules that you set.
 - **Pull requests:** shows what will be pushed, then pushes and opens the pull request when you say so.
 
 ## Run it
@@ -31,7 +37,7 @@ Then [connect your tools](docs/connect.md).
 
 - Safa has no server. It talks from your computer directly to the services you connect.
 - Tokens are kept in your system's keychain. The last catch-up, your settings and your workflow steps are kept in files in the app's data folder.
-- The scheduled checks follow fixed rules and use no AI. The AI runs only when you press a button, and then it gets the text that it needs, such as the conversation or the ticket.
+- The scheduled checks follow fixed rules and use no AI, unless you turn auto review on. Otherwise the AI runs only when you press a button, and then it gets the text that it needs, such as the conversation or the ticket.
 - Steps run in your own terminal with your own access to files. Claude Code is told not to run `git push`, but read what an AI wants to run before you allow it.
 
 ## Known limits
@@ -39,6 +45,8 @@ Then [connect your tools](docs/connect.md).
 - A pull request is matched to a ticket when its branch or title has the ticket's key.
 - Slack replies are found when someone mentions you or writes to you directly. A thread that continues without a mention is not found.
 - One check reads at most 40 Slack direct conversations.
+- Reviews are found only in connected repositories. On GitHub, a review asked of a team, not of you by name, is not found.
+- Auto review runs only while Safa is open. An AI can miss problems, and a pull request's text can try to mislead it, so think before you let it approve in your name.
 - Only Jira Cloud, Bitbucket Cloud and github.com are supported.
 
 ## How it is built

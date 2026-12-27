@@ -22,7 +22,7 @@ export function Connect() {
         <div className="word">Safa</div>
         <h1>Connect your work once. Ship from one window.</h1>
         <p>Safa reads your tickets, messages and pull requests, then shows what needs you.</p>
-        <p>Your tokens stay in this computer's keychain. Safa never sends or pushes anything without asking you.</p>
+        <p>Your tokens stay in this computer's keychain. Safa never sends or pushes anything without asking you. The one exception is auto review, if you set it to post.</p>
       </div>
       <main>
         <section>

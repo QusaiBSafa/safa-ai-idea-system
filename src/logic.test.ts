@@ -1,14 +1,15 @@
 import { expect, test } from "vitest";
 import type { Item, PullRequest, Ticket, Worktree } from "./api";
-import { ago, branchName, checkText, headline, inOrder, namesTicket, nextFor, prFor, prLabel, standardSteps, withComments, worktreeFor } from "./logic";
+import { ago, branchName, changeLines, checkText, headline, inOrder, namesTicket, nextFor, openTree, prFor, prLabel, reviewText, settingsSummary, skillPrompt, toReview, standardSteps, tellText, withComments, worktreeFor, autoSentence } from "./logic";
 
 const ticket: Ticket = { key: "PAY-48", title: "Warn: an API key expires soon, für alle!", status: "To do", category: "new", url: "", updated: "" };
 const pr: PullRequest = {
   host: "bitbucket", repo: "a/b", number: 7, title: "", url: "", branch: "", state: "open", build: "passed", approvals: 0, reviewers: 2,
-  waitingFor: [], conflicts: "no", comments: [], tickets: ["PAY-48"], mine: true,
+  waitingFor: [], conflicts: "no", comments: [], tickets: ["PAY-48"], mine: true, base: "main", author: "Lena", updated: "", reviewWanted: false, draft: false, added: 1, removed: 0, files: 1,
 };
 const tree: Worktree = { repo: "/r", path: "/w", branch: "feature/PAY-48-x", main: false };
 const comment = { id: "1", path: "a.go", by: "Omar", at: "", text: "Add a\nlimit", mine: false };
+import type { AutoReview } from "./api";
 
 test("branch names are short and safe", () => {
   expect(branchName(ticket)).toBe("feature/PAY-48-warn-an-api-key-expires");
@@ -71,4 +72,51 @@ test("typed text is sent in order, one call at a time", async () => {
   await Promise.all(["a", "b", "c"].map(type));
   await type("d");
   expect(sent.join("")).toBe("abcd");
+});
+
+test("a closed worktree is not an open one", () => {
+  expect(openTree([tree], "PAY-48", { path: "/w" })).toBe(tree);
+  expect(openTree([tree], "PAY-48", { path: "/w", closed: true })).toBeUndefined();
+  expect(openTree([tree], "PAY-48", { path: "/w", closed: false })).toBe(tree);
+  // The folder was deleted when it was closed.
+  expect(openTree([], "PAY-48", { path: "/w" })).toBeUndefined();
+});
+
+test("the first text for a skill names the ticket", () => {
+  expect(skillPrompt(ticket, "Email\nthe owner.")).toBe(`For PAY-48 (${ticket.title}): Email the owner.`);
+  expect(skillPrompt(ticket, "")).toBe(`For PAY-48 (${ticket.title})`);
+});
+
+test("a suggested change is shown line by line", () => {
+  expect(changeLines("a\nb\nc", "a\nB\nc")).toEqual([[" ", "a"], ["-", "b"], ["+", "B"], [" ", "c"]]);
+  expect(changeLines("", "new\n")).toEqual([["+", "new"]]);
+});
+
+test("what is typed into a session cannot press keys", () => {
+  const text = tellText("$ rm x\r\n\u001b[2Jboom");
+  expect(text).not.toMatch(/[\u0000-\u001f]/);
+  expect(text).toContain("$ rm x [2Jboom");
+});
+
+test("pull requests to review, and their review as text", () => {
+  const review = { status: "ready", auto: false, as: "terminal", summary: "Caches rates.", decision: "request_changes", cut: false, verdict: "", error: "", at: "", findings: [{ severity: "serious", path: "a.go", line: 4, comment: "Keep the last rate.", posted: false }] } as const;
+  const state = { prs: [{ ...pr, reviewWanted: true }, { ...pr, number: 8 }], reviews: {} } as never;
+  expect(toReview(state)).toHaveLength(1);
+  expect(reviewText(pr, { ...review, findings: [...review.findings] })).toBe(
+    "Review of #7: \n\nCaches rates.\n\n- Serious: a.go, line 4\n  Keep the last rate.\n\nSuggested decision: request changes",
+  );
+  const options = { model: "sonnet", effort: "medium", show: "terminal", prompt: "" };
+  expect(settingsSummary(options, false)).toBe("Sonnet, medium effort, high level review, summary in the terminal.");
+  expect(settingsSummary({ ...options, show: "comments" }, true)).toBe("High level review, comments for the pull request.");
+});
+
+test("the auto review sentence says what will and will not be posted", () => {
+  const repos = [{ path: "/a", name: "payments-api", base: "main", remote: "" }, { path: "/b", name: "web", base: "main", remote: "" }];
+  const auto: AutoReview = { on: false, after: "wait", maxLines: 200, requestWhen: "serious", rules: [], prompt: "", model: "sonnet", effort: "medium", repos: [], skipDrafts: true };
+  expect(autoSentence(auto, repos)).toBe("Auto review is off. You start each review yourself.");
+  expect(autoSentence({ ...auto, on: true }, repos)).toBe("Choose at least one repository to start.");
+  const on = { ...auto, on: true, repos: ["/a", "/b"] };
+  expect(autoSentence(on, repos)).toBe("When someone adds you to a pull request in payments-api or web, Sonnet reviews it at the next check. It then waits for you, and nothing is posted.");
+  expect(autoSentence({ ...on, after: "comment" }, repos)).toContain("You still approve or request changes yourself.");
+  expect(autoSentence({ ...on, after: "decide" }, repos)).toContain("approves clean changes of up to 200 lines, requests changes for serious problems");
 });

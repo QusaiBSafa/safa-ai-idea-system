@@ -30,19 +30,25 @@ type response struct {
 }
 
 type params struct {
-	ID          string   `json:"id"`
-	Text        string   `json:"text"`
-	Until       string   `json:"until"`
-	Key         string   `json:"key"`
-	Service     string   `json:"service"`
-	Transition  string   `json:"transition"`
-	Repo        string   `json:"repo"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Branch      string   `json:"branch"`
-	Base        string   `json:"base"`
-	Settings    Settings `json:"settings"`
-	Secret      string   `json:"secret"`
+	ID          string        `json:"id"`
+	Text        string        `json:"text"`
+	Until       string        `json:"until"`
+	Key         string        `json:"key"`
+	Service     string        `json:"service"`
+	Transition  string        `json:"transition"`
+	Repo        string        `json:"repo"`
+	Title       string        `json:"title"`
+	Description string        `json:"description"`
+	Branch      string        `json:"branch"`
+	Base        string        `json:"base"`
+	Settings    Settings      `json:"settings"`
+	Secret      string        `json:"secret"`
+	Path        string        `json:"path"`
+	Skills      []Skill       `json:"skills"`
+	Error       string        `json:"error"`
+	Options     ReviewOptions `json:"options"`
+	Indexes     []int         `json:"indexes"`
+	Verdict     string        `json:"verdict"`
 }
 
 func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (any, error) {
@@ -67,6 +73,8 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 	case "sync":
 		go a.sync(ctx)
 		return true, nil
+	case "tickets.refresh":
+		return true, a.refreshTickets(ctx)
 	case "test":
 		return a.test(ctx, p)
 	case "item.done":
@@ -89,6 +97,26 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 			return nil, err
 		}
 		return a.ask(ctx, cfg, dir, draftPrompt(i), false)
+	case "fix.suggest": // not for the window: Rust checks the folder first
+		answer, err := a.ask(ctx, cfg, p.Path, fixPrompt(p.Error, p.Text, p.Skills), true)
+		if err != nil {
+			return nil, err
+		}
+		return parseFix(answer)
+	case "review.start":
+		options := p.Options.checked()
+		pr, err := a.startReview(p.ID, options, false)
+		if err != nil {
+			return nil, err
+		}
+		go a.runReview(ctx, pr, options) // the answer arrives with a "state" event
+		return true, nil
+	case "review.post":
+		return true, a.post(ctx, p.ID, p.Indexes)
+	case "review.verdict":
+		return true, a.verdict(ctx, p.ID, p.Verdict)
+	case "review.clear":
+		return true, a.clearReview(p.ID)
 	case "pr.create":
 		return a.openPR(ctx, p.Repo, p.Title, p.Description, p.Branch, p.Base)
 	}
@@ -104,6 +132,29 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 		return true, j.comment(ctx, p.Key, p.Text)
 	case "ticket.move":
 		return true, j.move(ctx, p.Key, p.Transition)
+	case "ticket.attach": // not for the window: it takes a file path
+		return true, j.attach(ctx, p.Key, p.Path)
+	case "reproduce.prompt", "skills.suggest":
+		r, err := a.repo(p.Repo)
+		if err != nil {
+			return nil, err
+		}
+		t, err := j.detail(ctx, p.Key)
+		if err != nil {
+			return nil, err
+		}
+		if method == "reproduce.prompt" {
+			answer, err := a.ask(ctx, cfg, r.Path, reproducePrompt(t), true)
+			if err != nil {
+				return nil, err
+			}
+			return parsePrompt(answer)
+		}
+		answer, err := a.ask(ctx, cfg, r.Path, skillsPrompt(t, p.Skills), true)
+		if err != nil {
+			return nil, err
+		}
+		return parseSkillTexts(answer, p.Skills)
 	case "workflow.suggest":
 		r, err := a.repo(p.Repo)
 		if err != nil {
@@ -184,6 +235,11 @@ func serve(in io.Reader, out io.Writer, endpoints Endpoints) {
 }
 
 func main() {
+	// Claude Code runs this from a session's hooks.
+	if len(os.Args) == 3 && os.Args[1] == "hook" {
+		hook(os.Stdin, os.Args[2], time.Now())
+		return
+	}
 	e := defaultEndpoints
 	// For automated tests only: use stand-in servers on this computer.
 	if os.Getenv("SAFA_TEST") == "1" {

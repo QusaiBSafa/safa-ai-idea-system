@@ -19,10 +19,29 @@ type Step struct {
 	Prompt string `json:"prompt"`
 }
 
-// ask runs the user's own Claude Code or Codex once and returns its answer.
+// askOptions say where and how the AI runs.
+type askOptions struct {
+	dir   string
+	tools string // for Claude Code; Codex only ever reads
+	// model and effort are for Claude Code. Empty means the user's default.
+	model, effort    string
+	limit            time.Duration
+	userSettingsOnly bool
+}
+
+// ask runs the AI once, with the repository to read or with no tools at all.
+func (a *App) ask(ctx context.Context, cfg Config, dir, prompt string, readRepo bool) (string, error) {
+	o := askOptions{dir: dir, limit: 4 * time.Minute}
+	if readRepo {
+		o.tools = "Read,Grep,Glob"
+	}
+	return a.askWith(ctx, cfg, prompt, o)
+}
+
+// askWith runs the user's own Claude Code or Codex once and returns its answer.
 // The program signs in by itself: Safa never reads its login. The prompt goes
 // in on standard input, so message text never becomes part of a command line.
-func (a *App) ask(ctx context.Context, cfg Config, dir, prompt string, readRepo bool) (string, error) {
+func (a *App) askWith(ctx context.Context, cfg Config, prompt string, o askOptions) (string, error) {
 	name := cfg.Settings.AI
 	if name != "codex" {
 		name = "claude"
@@ -34,19 +53,24 @@ func (a *App) ask(ctx context.Context, cfg Config, dir, prompt string, readRepo 
 	}
 	var args []string
 	if name == "claude" {
-		tools := ""
-		if readRepo {
-			tools = "Read,Grep,Glob"
+		args = []string{"-p", "--output-format", "text", "--tools", o.tools, "--strict-mcp-config", "--no-session-persistence"}
+		if o.userSettingsOnly {
+			args = append(args, "--setting-sources", "user")
 		}
-		args = []string{"-p", "--output-format", "text", "--tools", tools, "--strict-mcp-config", "--no-session-persistence"}
+		if o.model != "" {
+			args = append(args, "--model", o.model)
+		}
+		if o.effort != "" {
+			args = append(args, "--effort", o.effort)
+		}
 	} else {
 		args = []string{"exec", "--sandbox", "read-only", "--skip-git-repo-check", "-"}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, o.limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	hideWindow(cmd)
-	cmd.Dir = dir
+	cmd.Dir = o.dir
 	cmd.Env = aiEnv(os.Environ(), cfg)
 	cmd.Stdin = strings.NewReader(prompt)
 	cmd.WaitDelay = 5 * time.Second
@@ -55,7 +79,7 @@ func (a *App) ask(ctx context.Context, cfg Config, dir, prompt string, readRepo 
 	err := cmd.Run()
 	answer := strings.TrimSpace(out.String())
 	if ctx.Err() == context.DeadlineExceeded {
-		return "", fmt.Errorf("%s took more than 4 minutes, so Safa stopped it.", title)
+		return "", fmt.Errorf("%s took more than %d minutes, so Safa stopped it.", title, int(o.limit.Minutes()))
 	}
 	if err != nil {
 		detail := strings.TrimSpace(errOut.String())

@@ -11,6 +11,9 @@ type Settings struct {
 	Jira      Site   `json:"jira"`
 	Bitbucket Site   `json:"bitbucket"`
 	Repos     []Repo `json:"repos"`
+
+	Review     ReviewOptions `json:"review"`
+	AutoReview AutoReview    `json:"autoReview"`
 }
 
 type Site struct {
@@ -117,7 +120,12 @@ type PullRequest struct {
 	Tickets    []string    `json:"tickets"`
 	Updated    time.Time   `json:"updated"`
 
-	reviewWanted bool
+	ReviewWanted bool   `json:"reviewWanted"`
+	Draft        bool   `json:"draft"`
+	Head         string `json:"head"` // the latest commit
+	Added        int    `json:"added"`
+	Removed      int    `json:"removed"`
+	Files        int    `json:"files"`
 }
 
 type PRComment struct {
@@ -129,11 +137,15 @@ type PRComment struct {
 
 // State is what the window draws.
 type State struct {
-	Items    []Item            `json:"items"`
-	Tickets  []Ticket          `json:"tickets"`
-	PRs      []PullRequest     `json:"prs"`
-	Errors   map[string]string `json:"errors"`
-	LastSync time.Time         `json:"lastSync"`
-	NextSync time.Time         `json:"nextSync"`
-	Syncing  bool              `json:"syncing"`
+	Items     []Item            `json:"items"`
+	Tickets   []Ticket          `json:"tickets"`
+	PRs       []PullRequest     `json:"prs"`
+	Errors    map[string]string `json:"errors"`
+	LastSync  time.Time         `json:"lastSync"`
+	TicketsAt time.Time         `json:"ticketsAt"`
+	NextSync  time.Time         `json:"nextSync"`
+	Syncing   bool              `json:"syncing"`
+
+	Reviews map[string]*Review `json:"reviews"`
+	AutoLog []AutoDone         `json:"autoLog"`
 }

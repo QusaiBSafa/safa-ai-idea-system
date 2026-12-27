@@ -1,18 +1,37 @@
 import { useState } from "react";
-import type { Ticket } from "./api";
-import { clock, nextFor, prFor, prLabel, worktreeFor } from "./logic";
+import { service, type Ticket } from "./api";
+import { clock, nextFor, openTree, prFor, prLabel } from "./logic";
 import { useSessions } from "./terminals";
-import { useSafa } from "./ui";
+import { Action, Icon, useSafa } from "./ui";
 
 export function Tickets() {
-  const { state, trees, work, go, connected } = useSafa();
+  const { state, trees, work, go, connected, run } = useSafa();
+  const [asking, setAsking] = useState(false);
+  // The tickets that were listed before the last refresh, to mark the new ones.
+  const [before, setBefore] = useState<Set<string>>();
+  const added = before ? state.tickets.filter((t) => !before.has(t.key)).map((t) => t.key) : [];
+  const refresh = async () => {
+    const known = new Set(state.tickets.map((t) => t.key));
+    setAsking(true);
+    setBefore(undefined);
+    await run(async () => {
+      await service("tickets.refresh");
+      setBefore(known);
+    });
+    setAsking(false);
+  };
+  const updated = asking
+    ? "Asking Jira…"
+    : before
+      ? `Updated just now.${added.length ? ` ${added.length} new ${added.length === 1 ? "ticket" : "tickets"}.` : ""}`
+      : clock(state.ticketsAt || state.lastSync) && `Updated at ${clock(state.ticketsAt || state.lastSync)}.`;
   const sessions = useSessions();
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
   const rows = state.tickets.map((t) => {
     const pr = prFor(state.prs, t.key);
-    const tree = worktreeFor(trees, t.key, work[t.key]?.path);
-    return { t, pr: prLabel(pr), tree, busy: sessions.some((s) => s.path === tree?.path && !s.closed), next: nextFor(t, state.items, pr, tree) };
+    const tree = openTree(trees, t.key, work[t.key]);
+    return { t, pr: prLabel(pr), tree, closed: work[t.key]?.closed, busy: sessions.some((s) => s.path === tree?.path && !s.closed), next: nextFor(t, state.items, pr, tree) };
   });
   type Row = (typeof rows)[number];
   const filters: [string, (r: Row) => boolean][] = [
@@ -27,12 +46,16 @@ export function Tickets() {
       <header className="top plain">
         <div>
           <h1>Your tickets</h1>
-          <p>Assigned to you in Jira. {clock(state.lastSync) && `Updated at ${clock(state.lastSync)}.`}</p>
+          <p aria-live="polite">Assigned to you in Jira. {updated}</p>
         </div>
         <label className="search">
           Search tickets
           <input type="search" placeholder="Key or title" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
+        <Action busy="Refreshing…" disabled={!connected.includes("jira")} onClick={refresh}>
+          <Icon name="refresh" />
+          Refresh
+        </Action>
       </header>
       <div className="filters">
         {filters.map(([name, f]) => (
@@ -53,8 +76,8 @@ export function Tickets() {
             </tr>
           </thead>
           <tbody>
-            {shown.map(({ t, pr, tree, busy, next }) => (
-              <tr key={t.key}>
+            {shown.map(({ t, pr, tree, closed, busy, next }) => (
+              <tr key={t.key} className={added.includes(t.key) ? "fresh" : ""}>
                 <th scope="row">
                   <button type="button" onClick={() => go({ name: "ticket", key: t.key })}>
                     <code>{t.key}</code>
@@ -62,11 +85,11 @@ export function Tickets() {
                   </button>
                 </th>
                 <td>{t.status}</td>
-                <td>{tree ? (busy ? "Open, terminal running" : "Open") : <span className="quiet">None</span>}</td>
+                <td>{tree ? (busy ? "Open, terminal running" : "Open") : <span className="quiet">{closed ? "Closed" : "None"}</span>}</td>
                 <td>
                   <span className={pr.tone ? `chip ${pr.tone}` : "quiet"}>{pr.text}</span>
                 </td>
-                <td>{next ? <b>{next}</b> : <span className="quiet">Nothing</span>}</td>
+                <td>{added.includes(t.key) ? <b>New</b> : next ? <b>{next}</b> : <span className="quiet">Nothing</span>}</td>
               </tr>
             ))}
           </tbody>

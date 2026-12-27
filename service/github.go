@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"time"
@@ -25,6 +26,9 @@ type ghPull struct {
 	UpdatedAt time.Time  `json:"updated_at"`
 	MergedAt  *time.Time `json:"merged_at"`
 	Draft     bool       `json:"draft"`
+	Additions int        `json:"additions"`
+	Deletions int        `json:"deletions"`
+	Changed   int        `json:"changed_files"`
 	Mergeable *bool      `json:"mergeable"`
 	Reviewers []ghUser   `json:"requested_reviewers"`
 	Head      struct {
@@ -90,13 +94,14 @@ func (g *github) convert(repo string, p ghPull) PullRequest {
 		Host: "github", Repo: repo, Number: p.Number, Title: p.Title, URL: p.HTMLURL, Branch: p.Head.Ref, Base: p.Base.Ref,
 		Author: p.User.Login, Mine: p.User.Login == g.me, State: "open", Build: "none", Conflicts: "unknown",
 		WaitingFor: []string{}, Comments: []PRComment{}, Tickets: []string{}, Updated: p.UpdatedAt, Reviewers: len(p.Reviewers),
+		Draft: p.Draft, Head: p.Head.SHA,
 	}
 	if p.MergedAt != nil {
 		pr.State, pr.Updated = "merged", *p.MergedAt
 	}
 	for _, r := range p.Reviewers {
 		pr.WaitingFor = append(pr.WaitingFor, r.Login)
-		pr.reviewWanted = pr.reviewWanted || (r.Login == g.me && !pr.Mine)
+		pr.ReviewWanted = pr.ReviewWanted || (r.Login == g.me && !pr.Mine)
 	}
 	return pr
 }
@@ -107,6 +112,7 @@ func (g *github) details(ctx context.Context, pr *PullRequest) error {
 	if err := g.api.get(ctx, repo+"/pulls/"+itoa(pr.Number), nil, &p); err != nil {
 		return err
 	}
+	pr.Draft, pr.Head, pr.Added, pr.Removed, pr.Files = p.Draft, p.Head.SHA, p.Additions, p.Deletions, p.Changed
 	if p.Mergeable != nil {
 		pr.Conflicts = map[bool]string{true: "no", false: "yes"}[*p.Mergeable]
 	}
@@ -210,4 +216,52 @@ func (g *github) create(ctx context.Context, repo, title, description, branch, b
 	var p ghPull
 	err := g.api.post(ctx, "/repos/"+repoPath(repo)+"/pulls", map[string]any{"title": title, "body": description, "head": branch, "base": base}, &p)
 	return p.HTMLURL, err
+}
+
+func (g *github) pullPath(repo string, number int) string {
+	return "/repos/" + repoPath(repo) + "/pulls/" + itoa(number)
+}
+
+func (g *github) head(ctx context.Context, repo string, number int) (string, error) {
+	var p ghPull
+	err := g.api.get(ctx, g.pullPath(repo, number), nil, &p)
+	if err == nil && p.Head.SHA == "" {
+		err = errors.New("GitHub did not say which commit is the latest.")
+	}
+	return p.Head.SHA, err
+}
+
+func (g *github) diff(ctx context.Context, repo string, number int) (string, error) {
+	var raw []byte
+	err := g.api.send(ctx, http.MethodGet, g.pullPath(repo, number), nil, nil, map[string]string{"Accept": "application/vnd.github.diff"}, &raw)
+	return string(raw), err
+}
+
+// comment sends one review. GitHub refuses it all if one line is not in the
+// diff, so those comments go into the text of the review.
+func (g *github) comment(ctx context.Context, repo string, number int, head, summary string, comments []Comment, posted func(int)) error {
+	body := summary
+	inline := []map[string]any{}
+	for _, c := range comments {
+		if c.OnLine {
+			inline = append(inline, map[string]any{"path": c.Path, "line": c.Line, "side": "RIGHT", "body": c.Body})
+		} else {
+			body += "\n\n" + c.named()
+		}
+	}
+	err := g.api.post(ctx, g.pullPath(repo, number)+"/reviews", map[string]any{"commit_id": head, "event": "COMMENT", "body": body, "comments": inline}, nil)
+	if err == nil {
+		for i := range comments {
+			posted(i)
+		}
+	}
+	return err
+}
+
+func (g *github) verdict(ctx context.Context, repo string, number int, head, verdict, body string) error {
+	review := map[string]any{"commit_id": head, "event": map[string]string{"approve": "APPROVE", "request_changes": "REQUEST_CHANGES"}[verdict]}
+	if body != "" {
+		review["body"] = body
+	}
+	return g.api.post(ctx, g.pullPath(repo, number)+"/reviews", review, nil)
 }

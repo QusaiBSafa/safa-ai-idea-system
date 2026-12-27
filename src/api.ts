@@ -34,15 +34,40 @@ export type PullRequest = {
   comments: (Message & { id: string; path: string })[];
   tickets: string[];
   mine: boolean;
+  base: string;
+  author: string;
+  updated: string;
+  reviewWanted: boolean;
+  draft: boolean;
+  added: number;
+  removed: number;
+  files: number;
 };
+export type Finding = { severity: "serious" | "small"; path: string; line: number; comment: string; posted: boolean };
+export type Review = {
+  status: "busy" | "ready" | "failed";
+  auto: boolean;
+  as: "terminal" | "comments";
+  summary: string;
+  decision: string;
+  findings: Finding[];
+  cut: boolean;
+  verdict: "" | "approve" | "request_changes";
+  error: string;
+  at: string;
+};
+export type ReviewOptions = { model: string; effort: string; show: string; prompt: string };
 export type State = {
   items: Item[];
   tickets: Ticket[];
   prs: PullRequest[];
   errors: Record<string, string>;
   lastSync: string;
+  ticketsAt: string;
   nextSync: string;
   syncing: boolean;
+  reviews: Record<string, Review>;
+  autoLog: { number: number; title: string; result: string; at: string }[];
 };
 export type Repo = { path: string; name: string; base: string; remote: string };
 export type Settings = {
@@ -54,11 +79,54 @@ export type Settings = {
   jira: { url: string; email: string };
   bitbucket: { url: string; email: string };
   repos: Repo[];
+  review: ReviewOptions;
+  autoReview: AutoReview;
+};
+export type AutoReview = {
+  on: boolean;
+  after: "wait" | "comment" | "decide";
+  maxLines: number;
+  requestWhen: "serious" | "any" | "never";
+  rules: { name: string; on: boolean }[];
+  prompt: string;
+  model: string;
+  effort: string;
+  repos: string[];
+  skipDrafts: boolean;
 };
 export type Step = { name: string; prompt: string; done?: boolean };
-export type Work = { steps?: Step[]; path?: string };
+export type Work = {
+  steps?: Step[];
+  /** The prompt that reproduces the issue, and the last session that ran it. */
+  reproduce?: string;
+  reproduceSession?: string;
+  /** Texts to send with skills, by skill name. */
+  skills?: Record<string, string>;
+  /** Errors that were fixed, and the file each fix was saved in. */
+  fixed?: Record<string, string>;
+  path?: string;
+  /** A closed worktree is kept on disk, but no longer listed as open. */
+  closed?: boolean;
+  repo?: string;
+  branch?: string;
+  title?: string;
+};
 export type Worktree = { repo: string; path: string; branch: string; main: boolean };
 export type GitStatus = { branch: string; ahead: number; changed: number; pushed: boolean; lastCommit: string };
+export type Changed = { path: string; old: string; kind: string; added: number; removed: number; binary: boolean };
+export type Against = "base" | "commit";
+export type Found = { path: string; line: number; text: string };
+export type Skill = { name: string; description: string; group: "repo" | "global" };
+export type Output = { session: string; file: string; kind: "shot" | "doc"; title: string; caption: string; from: string; at: number };
+export type Report = {
+  running: boolean;
+  progress: { done: boolean; text: string }[];
+  result: { happened: boolean; summary: string; screenshots: number } | null;
+};
+export type Run = { id: string; name: string; startedAt: number; running: boolean; asking: boolean };
+export type Problem = { key: string; title: string; chip: string; log: string; step: string; count: number; at: number };
+export type Errors = { sessions: Run[]; problems: Problem[] };
+export type Fix = { why: string; file: string; old: string; new: string; note: string };
 export type Boot = {
   settings: Settings;
   connected: ServiceName[];
@@ -74,6 +142,8 @@ export const api = {
   boot: () => invoke<Boot>("boot"),
   setPreferences: (s: Settings) =>
     invoke("set_preferences", { ai: s.ai, aiAuth: s.aiAuth, schedule: s.schedule, dailyAt: s.dailyAt, autoSwitch: s.autoSwitch }),
+  setReview: (review: ReviewOptions) => invoke("set_review", { review }),
+  setAutoReview: (autoReview: AutoReview) => invoke("set_auto_review", { autoReview }),
   connect: (name: ServiceName, secret: string, url = "", email = "") => invoke<string>("connect", { service: name, secret, url, email }),
   disconnect: (name: ServiceName) => invoke("disconnect", { service: name }),
   addRepo: (path: string) => invoke<Repo>("add_repo", { path }),
@@ -87,5 +157,22 @@ export const api = {
   gitStatus: (path: string) => invoke<GitStatus>("git_status", { path }),
   gitDiff: (path: string) => invoke<string>("git_diff", { path }),
   gitPush: (path: string) => invoke("git_push", { path }),
+  changedFiles: (path: string, against: Against) => invoke<Changed[]>("changed_files", { path, against }),
+  fileDiff: (path: string, file: string, against: Against) => invoke<string>("file_diff", { path, file, against }),
+  listFiles: (path: string) => invoke<string[]>("list_files", { path }),
+  readFile: (path: string, file: string) => invoke<string>("read_file", { path, file }),
+  findSymbols: (path: string, query: string) => invoke<Found[]>("find_symbols", { path, query }),
+  openInEditor: (path: string, file: string) => invoke("open_in_editor", { path, file }),
+  listSkills: (path: string) => invoke<Skill[]>("list_skills", { path }),
+  listOutputs: (ticket: string) => invoke<Output[]>("list_outputs", { ticket }),
+  readOutput: (ticket: string, o: Output) => invoke<string>("read_output", { ticket, session: o.session, file: o.file }),
+  sessionReport: (ticket: string, session: string) => invoke<Report>("session_report", { ticket, session }),
+  openOutputFolder: (ticket: string, session: string) => invoke("open_output_folder", { ticket, session }),
+  attachOutput: (ticket: string, o: Output) => invoke("attach_output", { ticket, session: o.session, file: o.file }),
+  sessionErrors: (ticket: string, session = "") => invoke<Errors>("session_errors", { ticket, session }),
+  suggestFix: (path: string, error: string) => invoke<Fix>("suggest_fix", { path, error }),
+  saveFix: (path: string, f: Fix) => invoke("save_fix", { path, file: f.file, old: f.old, new: f.new }),
+  undoFix: (path: string, file: string) => invoke("undo_fix", { path, file }),
+  typeInTerminal: (id: number, text: string) => invoke("term_write", { id, text }),
   openLink: (url: string) => invoke("open_link", { url }),
 };

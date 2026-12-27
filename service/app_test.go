@@ -323,3 +323,24 @@ func TestServe(t *testing.T) {
 		t.Fatal("did not stop when the window went away")
 	}
 }
+
+func TestRefreshTickets(t *testing.T) {
+	f := newFake(t)
+	a, events := f.app(t)
+	if err := a.refreshTickets(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s := a.state()
+	if len(s.Tickets) != 3 || s.TicketsAt.IsZero() || !slices.Contains(*events, "state") {
+		t.Fatalf("%d tickets at %v", len(s.Tickets), s.TicketsAt)
+	}
+	f.mu.Lock()
+	f.down["rest"] = true
+	f.mu.Unlock()
+	if a.refreshTickets(context.Background()) == nil {
+		t.Error("a failed refresh must say so")
+	}
+	if after := a.state(); len(after.Tickets) != 3 || !after.TicketsAt.Equal(s.TicketsAt) {
+		t.Error("a failed refresh must keep the old tickets")
+	}
+}

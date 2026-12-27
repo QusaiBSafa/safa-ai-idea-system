@@ -19,6 +19,12 @@ type fake struct {
 	mu    sync.Mutex
 	posts map[string]map[string]any
 	down  map[string]bool
+	// File uploads: the token header, the file name and its text.
+	uploads map[string]string
+	routes  map[string]string
+	count   map[string]int // successful posts by path
+	fail    func(path string, body map[string]any) bool
+	onGet   func(path string)
 }
 
 func iso(ago time.Duration) string {
@@ -28,7 +34,7 @@ func rfc(ago time.Duration) string { return time.Now().Add(-ago).UTC().Format(ti
 func ts(ago time.Duration) string  { return fmt.Sprintf("%d.000100", time.Now().Add(-ago).Unix()) }
 
 func newFake(t *testing.T) *fake {
-	f := &fake{posts: map[string]map[string]any{}, down: map[string]bool{}}
+	f := &fake{posts: map[string]map[string]any{}, down: map[string]bool{}, uploads: map[string]string{}, count: map[string]int{}}
 	para := func(parts ...string) string {
 		return `{"type":"doc","content":[{"type":"paragraph","content":[` + strings.Join(parts, ",") + `]}]}`
 	}
@@ -59,7 +65,7 @@ func newFake(t *testing.T) *fake {
 		"/bitbucket/user": `{"uuid":"{me}","display_name":"Qusai"}`,
 		"/bitbucket/repositories/acme/payments-api/pullrequests?OPEN": `{"values":[
 			{"id":327,"title":"PAY-482 Retry webhooks for 72 hours","state":"OPEN","author":{"uuid":"{me}","display_name":"Qusai"},"updated_on":"` + rfc(time.Hour) + `","source":{"branch":{"name":"feature/PAY-482-retry"}},"destination":{"branch":{"name":"main"}},"links":{"html":{"href":"https://bitbucket.org/acme/payments-api/pull-requests/327"}},"participants":[{"role":"REVIEWER","approved":true,"user":{"uuid":"{l}","display_name":"Lena"}},{"role":"REVIEWER","approved":false,"user":{"uuid":"{o}","display_name":"Omar"}}]},
-			{"id":318,"title":"Cache currency rates","state":"OPEN","author":{"uuid":"{t}","display_name":"Tomás Vega"},"updated_on":"` + rfc(5*time.Hour) + `","source":{"branch":{"name":"cache"}},"destination":{"branch":{"name":"main"}},"links":{"html":{"href":"https://bitbucket.org/acme/payments-api/pull-requests/318"}},"participants":[{"role":"REVIEWER","approved":false,"user":{"uuid":"{me}","display_name":"Qusai"}}]},
+			{"id":318,"title":"Cache currency rates","state":"OPEN","author":{"uuid":"{t}","display_name":"Tomás Vega"},"updated_on":"` + rfc(5*time.Hour) + `","source":{"branch":{"name":"cache"},"commit":{"hash":"c318"}},"destination":{"branch":{"name":"main"}},"links":{"html":{"href":"https://bitbucket.org/acme/payments-api/pull-requests/318"}},"participants":[{"role":"REVIEWER","approved":false,"user":{"uuid":"{me}","display_name":"Qusai"}}]},
 			{"id":300,"title":"Not related to me","state":"OPEN","author":{"uuid":"{t}"},"updated_on":"` + rfc(5*time.Hour) + `","participants":[]}]}`,
 		"/bitbucket/repositories/acme/payments-api/pullrequests?MERGED":       `{"values":[{"id":309,"title":"PAY-433 Rename","state":"MERGED","author":{"uuid":"{me}","display_name":"Qusai"},"updated_on":"` + rfc(2*time.Hour) + `","participants":[]}]}`,
 		"/bitbucket/repositories/acme/payments-api/pullrequests/327/statuses": `{"values":[{"state":"SUCCESSFUL"},{"state":"FAILED"}]}`,
@@ -79,6 +85,10 @@ func newFake(t *testing.T) *fake {
 		"/github/repos/acme/web/pulls/7/comments":       `[]`,
 		"/github/repos/acme/web/issues/7/comments":      `[{"id":3,"user":{"login":"qusai"},"body":"Ready","created_at":"` + rfc(time.Hour) + `"}]`,
 	}
+	const diff = "diff --git a/rates/cache.go b/rates/cache.go\n--- a/rates/cache.go\n+++ b/rates/cache.go\n@@ -40,1 +40,2 @@\n a\n+b\n"
+	routes["/bitbucket/repositories/acme/payments-api/pullrequests/318"] = `{"id":318,"source":{"commit":{"hash":"c318"}}}`
+	routes["/bitbucket/repositories/acme/payments-api/pullrequests/318/diff"] = diff
+	f.routes = routes
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -110,17 +120,40 @@ func newFake(t *testing.T) *fake {
 			http.Error(w, "no", 401)
 			return
 		}
+		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/attachments") {
+			file, head, err := r.FormFile("file")
+			if err != nil {
+				http.Error(w, "no file", 400)
+				return
+			}
+			text, _ := io.ReadAll(file)
+			f.uploads[r.URL.Path] = r.Header.Get("X-Atlassian-Token") + " " + head.Filename + " " + string(text)
+			io.WriteString(w, `[]`)
+			return
+		}
 		if r.Method == "POST" {
 			var body map[string]any
 			raw, _ := io.ReadAll(r.Body)
 			json.Unmarshal(raw, &body)
+			if f.fail != nil && f.fail(r.URL.Path, body) {
+				http.Error(w, "no", 500)
+				return
+			}
 			f.posts[r.URL.Path] = body
+			f.count[r.URL.Path]++
 			switch {
 			case strings.HasSuffix(r.URL.Path, "/pullrequests"):
 				io.WriteString(w, `{"links":{"html":{"href":"https://bitbucket.org/acme/payments-api/pull-requests/400"}}}`)
 			default:
 				io.WriteString(w, `{"ok":true}`)
 			}
+			return
+		}
+		if f.onGet != nil {
+			f.onGet(r.URL.Path)
+		}
+		if strings.Contains(r.Header.Get("Accept"), "diff") {
+			io.WriteString(w, diff)
 			return
 		}
 		q := r.URL.Query()

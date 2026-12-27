@@ -1,0 +1,217 @@
+import { useState } from "react";
+import { api, service, type PullRequest, type Review, type ReviewOptions } from "./api";
+import { ago, checkText, prKey, reviewChip, reviewText, settingsSummary, toReview, verdictText } from "./logic";
+import { Action, Choice, Icon, useSafa } from "./ui";
+
+const hostName = (p: PullRequest) => (p.host === "github" ? "GitHub" : "Bitbucket");
+const short = (p: PullRequest) => p.repo.split("/").at(-1);
+
+export function Reviews() {
+  const { state, run, settings, go } = useSafa();
+  const [picked, setPicked] = useState("");
+  const list = toReview(state);
+  const current = list.find((p) => prKey(p) === picked) ?? list[0];
+  const waiting = list.filter((p) => p.reviewWanted).length;
+  return (
+    <>
+      <header className="top">
+        <div>
+          <h1>{waiting === 0 ? "No pull requests need your review" : waiting === 1 ? "1 pull request needs your review" : `${waiting} pull requests need your review`}</h1>
+          <p>{state.syncing ? "Checking now…" : checkText(state.lastSync, state.nextSync)}</p>
+        </div>
+        <div className="line">
+          <button type="button" className="btn" onClick={() => go({ name: "auto" })}>
+            Auto review is {settings.autoReview.on ? "on" : "off"}
+          </button>
+          <Action busy="Checking…" disabled={state.syncing} onClick={() => run(() => service("sync"))}>
+            <Icon name="refresh" />
+            Check now
+          </Action>
+        </div>
+      </header>
+      <div className="split reviews">
+        <section className="items" aria-label="Pull requests">
+          {list.length > 0 && <h2>Waiting for you</h2>}
+          {list.map((p) => (
+            <button key={prKey(p)} type="button" className="item" aria-pressed={p === current} onClick={() => setPicked(prKey(p))}>
+              <span>
+                <b>{p.author}</b>
+                <small>
+                  {hostName(p)}, {short(p)} #{p.number}
+                </small>
+                <time>{ago(p.updated)}</time>
+              </span>
+              <span>{p.title}</span>
+              {reviewChip(state.reviews[prKey(p)]) && (
+                <span>
+                  <span className="chip busy">{reviewChip(state.reviews[prKey(p)])}</span>
+                </span>
+              )}
+            </button>
+          ))}
+          {!list.length && <p className="none">Pull requests that ask for your review are listed here after a check.</p>}
+        </section>
+        {current ? <One key={prKey(current)} pr={current} review={state.reviews[prKey(current)]} /> : <section className="detail empty" />}
+      </div>
+    </>
+  );
+}
+
+function One({ pr, review }: { pr: PullRequest; review?: Review }) {
+  const { settings, saveSettings, run } = useSafa();
+  const [options, setOptions] = useState<ReviewOptions>(settings.review);
+  const [open, setOpen] = useState(false);
+  const [keep, setKeep] = useState(false);
+  const [skip, setSkip] = useState<number[]>([]);
+  const codex = settings.ai === "codex";
+  const id = prKey(pr);
+  const set = (change: Partial<ReviewOptions>) => setOptions((o) => ({ ...o, ...change }));
+  const start = () =>
+    run(async () => {
+      if (keep) {
+        await api.setReview(options);
+        saveSettings({ ...settings, review: options });
+      }
+      setSkip([]);
+      await service("review.start", { id, options });
+      setOpen(false);
+    });
+  const ready = review?.status === "ready" ? review : undefined;
+  const chosen = ready ? ready.findings.map((f, i) => (f.posted || skip.includes(i) ? -1 : i)).filter((i) => i >= 0) : [];
+  const posted = !!ready?.findings.some((f) => f.posted);
+  const builds = { passed: "Build passed.", failed: "Build failed.", running: "Build running.", none: "No builds." };
+  return (
+    <section className="detail" aria-label="Pull request">
+      <div className="stack">
+        <div className="line">
+          <span className="chip plain">{hostName(pr)}</span>
+          <small>
+            {short(pr)} #{pr.number}
+            {pr.draft ? ", draft" : ""}
+          </small>
+          <button type="button" className="link end" onClick={() => run(() => api.openLink(pr.url))}>
+            <Icon name="out" size={15} />
+            Open in {hostName(pr)}
+          </button>
+        </div>
+        <h2>{pr.title}</h2>
+        <p className="quiet">
+          By {pr.author}. {pr.files > 0 && `+${pr.added} −${pr.removed} in ${pr.files} ${pr.files === 1 ? "file" : "files"}. `}{builds[pr.build]} From {pr.branch} into {pr.base}.
+        </p>
+      </div>
+      {!ready && review?.status !== "busy" && (
+        <>
+          {review?.status === "failed" && <p role="alert">{review.error}</p>}
+          <div className="review-form">
+            <div className="line">
+              <div>
+                <b>Review with {codex ? "ChatGPT" : "Claude"}</b>
+                <p>{settingsSummary(options, codex)}</p>
+              </div>
+              <button type="button" className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+                {open ? "Hide settings" : "Change settings"}
+              </button>
+              <Action kind="main" busy="Starting…" onClick={start}>
+                {review ? "Review again" : "Review"}
+              </Action>
+            </div>
+            {open && (
+              <div className="stack">
+                <div className="fields-row">
+                  {!codex && (
+                    <>
+                      <label>
+                        Model
+                        <select value={options.model} onChange={(e) => set({ model: e.target.value })}>
+                          <option value="sonnet">Sonnet</option>
+                          <option value="opus">Opus</option>
+                          <option value="haiku">Haiku</option>
+                        </select>
+                      </label>
+                      <div className="field">
+                        Effort
+                        <Choice label="Effort" value={options.effort} onChange={(effort) => set({ effort })} options={[["low", "Low"], ["medium", "Medium"], ["high", "High"]]} />
+                      </div>
+                    </>
+                  )}
+                  <div className="field">
+                    Show the review as
+                    <Choice label="Show the review as" value={options.show} onChange={(show) => set({ show })} options={[["terminal", "Summary in the terminal"], ["comments", "Comments for the pull request"]]} />
+                  </div>
+                </div>
+                <label>
+                  Prompt
+                  <textarea rows={4} value={options.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+                </label>
+                <label className="tick">
+                  <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+                  Use these settings for my next reviews too
+                </label>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+      {review?.status === "busy" && (
+        <p className="quiet" aria-live="polite">
+          {codex ? "ChatGPT" : "Claude"} is reading the changes…
+        </p>
+      )}
+      {ready && (
+        <>
+          {ready.as === "terminal" ? (
+            <pre className="terminal-text" tabIndex={0} aria-label="Review in the terminal">
+              {reviewText(pr, ready)}
+            </pre>
+          ) : (
+            <div className="stack">
+              <div className="line">
+                <h3>{posted && !chosen.length ? "Comments posted" : ready.findings.length ? "Comments ready to post" : "No comments"}</h3>
+                <small>{!ready.findings.length ? "No problems were found." : ready.findings.some((f) => !f.posted) ? "Untick the ones you do not want." : ""}</small>
+              </div>
+              <p>{ready.summary}</p>
+              {ready.cut && <p className="quiet">The change was too long to read in full.</p>}
+              <ul className="drafts">
+                {ready.findings.map((f, i) => (
+                  <li key={i}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Post the comment on ${f.path}`}
+                      checked={f.posted || !skip.includes(i)}
+                      disabled={f.posted}
+                      onChange={() => setSkip((s) => (s.includes(i) ? s.filter((x) => x !== i) : [...s, i]))}
+                    />
+                    <div>
+                      <small>
+                        {f.path}
+                        {f.line ? `, line ${f.line}` : ""}
+                        {f.severity === "serious" ? " · serious" : ""}
+                        {f.posted ? " · posted" : ""}
+                      </small>
+                      <p>{f.comment}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="line">
+            {ready.as === "comments" && chosen.length > 0 && (
+              <Action kind="main" busy="Posting…" onClick={() => run(() => service("review.post", { id, indexes: chosen }))}>
+                Post {chosen.length} {chosen.length === 1 ? "comment" : "comments"}
+              </Action>
+            )}
+            <Action busy="Approving…" disabled={!!ready.verdict} onClick={() => run(() => service("review.verdict", { id, verdict: "approve" }))}>
+              Approve
+            </Action>
+            <Action busy="Sending…" disabled={!!ready.verdict} onClick={() => run(() => service("review.verdict", { id, verdict: "request_changes" }))}>
+              Request changes
+            </Action>
+            <Action onClick={() => run(() => service("review.clear", { id }))}>Review again</Action>
+            <span aria-live="polite">{ready.verdict && `${verdictText[ready.verdict]}.`}</span>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

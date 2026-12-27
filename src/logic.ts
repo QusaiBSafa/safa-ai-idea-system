@@ -1,4 +1,4 @@
-import type { Item, PullRequest, Repo, Step, Ticket, Worktree } from "./api";
+import type { Item, PullRequest, Repo, Review, ReviewOptions, State, AutoReview, Step, Ticket, Worktree } from "./api";
 
 const never = (iso: string) => !iso || iso.startsWith("0001");
 
@@ -50,6 +50,11 @@ export function namesTicket(text: string, key: string): boolean {
 
 export function worktreeFor(trees: Worktree[], key: string, saved?: string): Worktree | undefined {
   return trees.find((w) => !w.main && w.path === saved) ?? trees.find((w) => !w.main && namesTicket(w.branch, key));
+}
+
+/** The worktree a ticket is working in. A closed one does not count. */
+export function openTree(trees: Worktree[], key: string, work?: { path?: string; closed?: boolean }): Worktree | undefined {
+  return work?.closed ? undefined : worktreeFor(trees, key, work?.path);
 }
 
 export function branchName(t: Ticket): string {
@@ -128,4 +133,91 @@ export function inOrder(send: (text: string) => Promise<unknown>) {
     }
     busy = false;
   };
+}
+
+/** What a skill is sent until the user or the AI writes something better. */
+export const skillPrompt = (t: Ticket, description: string) =>
+  `For ${t.key} (${t.title})${description.trim() ? `: ${description.replace(/\s+/g, " ").trim().slice(0, 600)}` : ""}`;
+
+/** A suggested change as lines: kept (" "), removed ("-") and added ("+"). */
+export function changeLines(before: string, after: string): [" " | "-" | "+", string][] {
+  const a = before ? before.replace(/\n$/, "").split("\n") : [];
+  const b = after.replace(/\n$/, "").split("\n");
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  const same = (line: string): [" ", string] => [" ", line];
+  return [
+    ...a.slice(0, start).map(same),
+    ...a.slice(start, a.length - end).map((l): ["-", string] => ["-", l]),
+    ...b.slice(start, b.length - end).map((l): ["+", string] => ["+", l]),
+    ...a.slice(a.length - end).map(same),
+  ];
+}
+
+/** One line for a running session, with nothing in it that could press a key. */
+export function tellText(log: string, savedIn?: string): string {
+  const what = log.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim().slice(0, 300);
+  return savedIn
+    ? `This went wrong earlier: ${what}. I saved a note about it in ${savedIn}. Read it, and follow it from now on.`
+    : `This went wrong earlier: ${what}. Find the cause and do not repeat it.`;
+}
+
+export const prKey = (p: PullRequest) => `${p.host}:${p.repo}#${p.number}`;
+
+/** Pull requests that wait for your review, and open ones that were reviewed. */
+export const toReview = (state: State) => state.prs.filter((p) => p.state === "open" && (p.reviewWanted || state.reviews[prKey(p)]));
+
+export const verdictText = { approve: "You approved it", request_changes: "You requested changes" };
+
+export function reviewChip(review?: Review): string {
+  if (!review) return "";
+  if (review.verdict) return verdictText[review.verdict];
+  if (review.status === "busy") return "Being reviewed";
+  if (review.status === "failed") return "The review failed";
+  return review.auto ? "Auto review is ready" : "Review is ready";
+}
+
+export function settingsSummary(o: ReviewOptions, codex: boolean): string {
+  const model = codex ? "" : `${o.model[0].toUpperCase()}${o.model.slice(1)}, ${o.effort} effort, `;
+  const text = `${model}high level review, ${o.show === "comments" ? "comments for the pull request" : "summary in the terminal"}.`;
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+/** The review as the text of a terminal. */
+export function reviewText(p: PullRequest, r: Review): string {
+  const found = r.findings.map((f) => {
+    const at = f.path ? `${f.path}${f.line ? `, line ${f.line}` : ""}\n  ` : "";
+    return `- ${f.severity === "serious" ? "Serious" : "Small"}: ${at}${f.comment}`;
+  });
+  const advice = { approve: "approve", request_changes: "request changes", comment: "comment" }[r.decision] ?? "comment";
+  return [
+    `Review of #${p.number}: ${p.title}`,
+    r.cut ? "The change was too long to read in full." : "",
+    r.summary,
+    found.length ? found.join("\n\n") : "No problems found.",
+    `Suggested decision: ${advice}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** What auto review will do, in words. */
+export function autoSentence(a: AutoReview, repos: Repo[]): string {
+  if (!a.on) return "Auto review is off. You start each review yourself.";
+  const names = repos.filter((r) => a.repos.includes(r.path)).map((r) => r.name);
+  if (!names.length) return "Choose at least one repository to start.";
+  const where = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+  const then = {
+    wait: "It then waits for you, and nothing is posted.",
+    comment: "It then posts its comments. You still approve or request changes yourself.",
+    decide: {
+      serious: `It then posts its comments. It approves clean changes of up to ${a.maxLines} lines, requests changes for serious problems, and leaves the rest to you.`,
+      any: `It then posts its comments. It approves clean changes of up to ${a.maxLines} lines, requests changes for any problem, and leaves the rest to you.`,
+      never: `It then posts its comments. It approves clean changes of up to ${a.maxLines} lines, and leaves the rest to you.`,
+    }[a.requestWhen],
+  }[a.after];
+  const model = a.model[0].toUpperCase() + a.model.slice(1);
+  return `When someone adds you to a pull request in ${where}, ${model} reviews it at the next check. ${then}`;
 }
