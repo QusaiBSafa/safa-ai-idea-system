@@ -138,3 +138,28 @@ export function inOrder(send: (text: string) => Promise<unknown>) {
 /** What a skill is sent until the user or the AI writes something better. */
 export const skillPrompt = (t: Ticket, description: string) =>
   `For ${t.key} (${t.title})${description.trim() ? `: ${description.replace(/\s+/g, " ").trim().slice(0, 600)}` : ""}`;
+
+/** A suggested change as lines: kept (" "), removed ("-") and added ("+"). */
+export function changeLines(before: string, after: string): [" " | "-" | "+", string][] {
+  const a = before ? before.replace(/\n$/, "").split("\n") : [];
+  const b = after.replace(/\n$/, "").split("\n");
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  const same = (line: string): [" ", string] => [" ", line];
+  return [
+    ...a.slice(0, start).map(same),
+    ...a.slice(start, a.length - end).map((l): ["-", string] => ["-", l]),
+    ...b.slice(start, b.length - end).map((l): ["+", string] => ["+", l]),
+    ...a.slice(a.length - end).map(same),
+  ];
+}
+
+/** One line for a running session, with nothing in it that could press a key. */
+export function tellText(log: string, savedIn?: string): string {
+  const what = log.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim().slice(0, 300);
+  return savedIn
+    ? `This went wrong earlier: ${what}. I saved a note about it in ${savedIn}. Read it, and follow it from now on.`
+    : `This went wrong earlier: ${what}. Find the cause and do not repeat it.`;
+}

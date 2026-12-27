@@ -29,6 +29,12 @@ sh("git", ["add", "."], repo);
 sh("git", ["commit", "-q", "-m", "First"], repo);
 sh("git", ["push", "-q", "-u", "origin", "main"], repo);
 
+writeFileSync(join(home, "hook.cjs"), `const { hooks } = JSON.parse(require("fs").readFileSync(process.argv[2]));
+const { command, args } = hooks.PostToolUseFailure[0].hooks[0];
+const event = { hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: { command: "npm test" }, error: "Exit code 1\\nnpm: no test script" };
+require("child_process").execFileSync(command, args, { input: JSON.stringify(event) });
+`);
+
 // A stand-in for Claude Code. It answers drafts, and makes one commit in a step.
 const bin = join(home, "bin");
 mkdirSync(bin);
@@ -38,6 +44,7 @@ if [ "$1" = "-p" ]; then
   case "$asked" in
     *"Suggest a workflow"*) echo '[{"name":"Plan the expiry warning","prompt":"Read keys.go for PAY-493."},{"name":"Send the email","prompt":"Write PAY-493."}]' ;;
     *"to reproduce the issue"*) echo 'Reproduce PAY-493 (Warn before an API key expires). Do not change any code.' ;;
+    *"suggest one small change"*) echo '{"why":"This repository has no npm tests.","file":"CLAUDE.md","old":"","new":"Run go test, not npm test.","note":"Claude reads this before it tests."}' ;;
     *) echo "I suggest 72 hours, with longer gaps after the first few tries." ;;
   esac
   exit 0
@@ -45,10 +52,14 @@ fi
 echo "Working on: $1" | head -1
 prompt=$1
 out=
+settings=
 while [ $# -gt 0 ]; do
   [ "$1" = "--add-dir" ] && out=$2
+  [ "$1" = "--settings" ] && settings=$2
   shift
 done
+# A command fails, and Claude Code would run the session's hook.
+node ${join(home, "hook.cjs")} "$settings"
 printf '# Plan for the expiry warning\\n\\n1. Email the owner **14 days** before.\\n' > "$out/plan.md"
 case "$prompt" in
   *result.json*)
@@ -221,18 +232,30 @@ try {
   await press("Plan for the expiry warning");
   await see("Email the owner 14 days before.");
   await shot("13-document");
+  // The errors of the sessions, and a fix for future runs.
+  await press("Errors");
+  await see("npm: no test script");
+  await press("Fix for future runs");
+  await see("Suggested change to");
+  await shot("14-error");
+  await press("Save for future runs");
+  await see("Saved in CLAUDE.md");
+  assert.equal(readFileSync(join(tree, "CLAUDE.md"), "utf8"), "Run go test, not npm test.\n");
+  await shot("15-fixed");
+  await press("Undo");
+  await until("the file to go", () => !readdirSync(tree).includes("CLAUDE.md"));
   await press("Work");
 
   // Close the worktree, and open it again.
   await press("Close worktree");
   await see("Close the worktree for PAY-493?");
-  await shot("14-close");
+  await shot("16-close");
   await press("Close worktree", "dialog");
   await see("The worktree for PAY-493 is closed.");
   await see("Closed 1");
   await press("Refresh");
   await see("Updated just now.");
-  await shot("15-closed");
+  await shot("17-closed");
   await press("Reopen", ".toast");
   await see("Pull request #330");
   assert.equal(readFileSync(join(tree, "keys.go"), "utf8").includes("WarnDays"), true, "closing keeps the folder");

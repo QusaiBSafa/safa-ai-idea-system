@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Item, PullRequest, Ticket, Worktree } from "./api";
-import { ago, branchName, checkText, headline, inOrder, namesTicket, nextFor, openTree, prFor, prLabel, skillPrompt, standardSteps, withComments, worktreeFor } from "./logic";
+import { ago, branchName, changeLines, checkText, headline, inOrder, namesTicket, nextFor, openTree, prFor, prLabel, skillPrompt, standardSteps, tellText, withComments, worktreeFor } from "./logic";
 
 const ticket: Ticket = { key: "PAY-48", title: "Warn: an API key expires soon, für alle!", status: "To do", category: "new", url: "", updated: "" };
 const pr: PullRequest = {
@@ -84,4 +84,15 @@ test("a closed worktree is not an open one", () => {
 test("the first text for a skill names the ticket", () => {
   expect(skillPrompt(ticket, "Email\nthe owner.")).toBe(`For PAY-48 (${ticket.title}): Email the owner.`);
   expect(skillPrompt(ticket, "")).toBe(`For PAY-48 (${ticket.title})`);
+});
+
+test("a suggested change is shown line by line", () => {
+  expect(changeLines("a\nb\nc", "a\nB\nc")).toEqual([[" ", "a"], ["-", "b"], ["+", "B"], [" ", "c"]]);
+  expect(changeLines("", "new\n")).toEqual([["+", "new"]]);
+});
+
+test("what is typed into a session cannot press keys", () => {
+  const text = tellText("$ rm x\r\n\u001b[2Jboom");
+  expect(text).not.toMatch(/[\u0000-\u001f]/);
+  expect(text).toContain("$ rm x [2Jboom");
 });

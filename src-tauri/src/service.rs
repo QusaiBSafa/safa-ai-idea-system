@@ -24,7 +24,7 @@ pub struct Service {
 
 const STOPPED: &str = "Safa's background service stopped. Restart Safa.";
 
-fn program() -> Result<PathBuf, String> {
+pub fn program() -> Result<PathBuf, String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     Ok(me.with_file_name(if cfg!(windows) { "safad.exe" } else { "safad" }))
 }

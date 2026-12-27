@@ -310,6 +310,21 @@ tbody tr.fresh { background: var(--blue-soft); }
 .preview article ol { padding-left: 22px; list-style: decimal; }
 .preview article pre { padding: 12px 14px; overflow: auto; border-radius: 8px; background: var(--ground); }
 
+/* Errors */
+.tabs .count.bad { background: var(--bad); color: var(--bad-ink); }
+.errbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 18px; background: var(--bad); color: #5c1508; }
+.errbar > div { flex: 1 1 240px; }
+.problem-view { display: flex; flex-direction: column; gap: 18px; padding: 22px 32px 28px; overflow: auto; overflow-wrap: anywhere; }
+.problem-view > * { flex: none; }
+.problem-view h2 { font-size: 22px; }
+.problem-view pre { padding: 14px 16px; border-radius: 8px; background: var(--term); color: #d8e1e6; font: 13px/1.65 var(--mono); white-space: pre-wrap; max-height: 260px; overflow: auto; }
+.problem-view .code { flex: none; max-height: 320px; border: 1px solid var(--line); border-radius: 8px; }
+.problem-view .code span { padding: 0 16px; white-space: pre-wrap; }
+.problem-view .code > div { min-width: 0; }
+.problem-view .saved { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 16px; border-radius: 8px; background: var(--good); color: var(--good-ink); }
+.problem-view .saved > div { flex: 1 1 280px; }
+.row-button .chip { align-self: start; }
+
 /* Dialogs */
 .dialog { width: min(1000px, 92vw); max-height: 88vh; padding: 0; border: 0; border-radius: 10px; color: var(--ink); box-shadow: 0 20px 60px rgb(20 33 43 / 35%); }
 .dialog::backdrop { background: rgb(20 33 43 / 45%); }

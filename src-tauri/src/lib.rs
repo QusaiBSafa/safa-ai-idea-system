@@ -1,4 +1,5 @@
 mod files;
+mod fixes;
 mod git;
 mod service;
 mod sessions;
@@ -33,6 +34,7 @@ struct Safa {
     work: Mutex<Work>,
     service: service::Service,
     terminals: term::Terminals,
+    fixes: fixes::Saved,
     problem: Mutex<Option<String>>,
 }
 
@@ -294,8 +296,12 @@ fn term_open(
             let dir = safa.folder(&path)?.0;
             let (id, record) = sessions::create(&safa.sessions(), &ticket, &name, &path)?;
             let reproduce = kind == "reproduce";
-            let run = tools::Run { id: &id, output: &record.join("output"), reproduce, chrome: reproduce && s.ai_auth == "plan" };
-            let launch = tools::step(&s.ai, &safa.tools, &prompt, &run).inspect_err(|_| drop(std::fs::remove_dir_all(&record)))?;
+            let hooks = record.join("settings.json");
+            let run = tools::Run { id: &id, output: &record.join("output"), settings: &hooks, reproduce, chrome: reproduce && s.ai_auth == "plan" };
+            let launch = service::program()
+                .and_then(|safad| settings::store(&hooks, &sessions::hook_settings(&safad, &record.join("events.jsonl"))))
+                .and_then(|_| tools::step(&s.ai, &safa.tools, &prompt, &run))
+                .inspect_err(|_| drop(std::fs::remove_dir_all(&record)))?;
             session = Some((id, record));
             (dir, Some(launch))
         }
@@ -345,6 +351,30 @@ fn claude_dir(app: &AppHandle) -> Result<PathBuf, String> {
         Some(dir) => Ok(dir.into()),
         None => Ok(app.path().home_dir().map_err(|e| e.to_string())?.join(".claude")),
     }
+}
+
+#[tauri::command(async)]
+fn session_errors(safa: State<Safa>, ticket: String, session: String) -> sessions::Errors {
+    sessions::errors(&safa.sessions(), &ticket, &session, sessions::now())
+}
+
+#[tauri::command(async)]
+fn suggest_fix(app: AppHandle, safa: State<Safa>, path: String, error: String) -> Result<Value, String> {
+    let (dir, repo) = safa.folder(&path)?;
+    let claude = claude_dir(&app)?;
+    let found = skills::list(&dir, Path::new(&repo.path), &claude);
+    let global = std::fs::read_to_string(claude.join("CLAUDE.md")).unwrap_or_default();
+    safa.service.call("fix.suggest", json!({ "path": dir, "error": error, "skills": found, "text": global }))
+}
+
+#[tauri::command(async)]
+fn save_fix(app: AppHandle, safa: State<Safa>, path: String, file: String, old: String, new: String) -> Result<(), String> {
+    safa.fixes.save(&safa.folder(&path)?.0, &claude_dir(&app)?, &file, &old, &new)
+}
+
+#[tauri::command(async)]
+fn undo_fix(app: AppHandle, safa: State<Safa>, path: String, file: String) -> Result<(), String> {
+    safa.fixes.undo(&safa.folder(&path)?.0, &claude_dir(&app)?, &file)
 }
 
 #[tauri::command(async)]
@@ -435,6 +465,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         work: Mutex::new(settings::load(&dir.join("work.json"))),
         service,
         terminals: Default::default(),
+        fixes: Default::default(),
         problem: Mutex::new(problem),
         dir,
     };
@@ -502,6 +533,10 @@ pub fn run() {
             find_symbols,
             open_in_editor,
             list_skills,
+            session_errors,
+            suggest_fix,
+            save_fix,
+            undo_fix,
             list_outputs,
             read_output,
             session_report,

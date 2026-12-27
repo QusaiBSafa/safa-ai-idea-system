@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, service, type Against, type Changed, type GitStatus, type Output as Made, type PullRequest, type Step, type Ticket, type TicketDetail, type Worktree } from "./api";
+import { api, service, type Against, type Changed, type GitStatus, type Output as Made, type PullRequest, type Step, type Ticket, type TicketDetail, type Worktree, type Errors as Failures } from "./api";
 import { Said } from "./CatchUp";
 import { Changes } from "./Changes";
 import { CloseDialog, ClosedNotice } from "./closing";
+import { Errors } from "./Errors";
 import { Files, type Spot } from "./Files";
 import { Output } from "./Output";
 import { Reproduce } from "./Reproduce";
@@ -11,12 +12,13 @@ import { branchName, openTree, prFor, repoOf, standardSteps, withComments } from
 import { openTerminal } from "./terminals";
 import { Action, Choice, Dialog, Icon, Terminals, usePoll, useSafa } from "./ui";
 
-type Tab = "work" | "changes" | "files" | "output";
+type Tab = "work" | "changes" | "files" | "output" | "errors";
 const tabs: [Tab, string][] = [
   ["work", "Work"],
   ["changes", "Changes"],
   ["files", "Files"],
   ["output", "Output"],
+  ["errors", "Errors"],
 ];
 
 export function TicketScreen({ id }: { id: string }) {
@@ -46,6 +48,9 @@ export function TicketScreen({ id }: { id: string }) {
   const [made, setMade] = useState<Made[]>([]);
   usePoll(() => api.listOutputs(id).then(setMade, () => setMade([])), 5, [id]);
   const [shown, setShown] = useState("");
+  const [failures, setFailures] = useState<Failures>({ sessions: [], problems: [] });
+  usePoll(() => api.sessionErrors(id).then(setFailures, () => {}), 3, [id]);
+  const unfixed = failures.problems.filter((p) => !work[id]?.fixed?.[p.key]);
 
   if (!ticket)
     return (
@@ -96,6 +101,7 @@ export function TicketScreen({ id }: { id: string }) {
               {label}
               {name === "changes" && !!changed?.length && <span className="count">{changed.length}</span>}
               {name === "output" && !!made.length && <span className="count">{made.length}</span>}
+              {name === "errors" && !!unfixed.length && <span className="count bad">{unfixed.length}</span>}
             </button>
           ))}
         </div>
@@ -122,6 +128,19 @@ export function TicketScreen({ id }: { id: string }) {
             />
           )}
           <Terminals path={place} />
+          {here && unfixed.length > 0 && (
+            <div className="errbar">
+              <div>
+                <b>
+                  {unfixed.length} {unfixed.length === 1 ? "error" : "errors"} in Claude sessions of this ticket
+                </b>
+                <p>Fix what caused them, so the next run goes better.</p>
+              </div>
+              <button type="button" className="btn small" onClick={() => setTab("errors")}>
+                See errors
+              </button>
+            </div>
+          )}
           {here && !here.main && <Ship key={here.path} tree={here} ticket={ticket} pr={pr} seeChanges={() => setTab("changes")} />}
         </section>
         <section className="right">
@@ -151,6 +170,7 @@ export function TicketScreen({ id }: { id: string }) {
           }}
         />
       )}
+      {here && tab === "errors" && <Errors key={here.path} ticket={id} tree={here} all={failures} />}
       {here && tab === "output" && <Output ticket={id} items={made} first={shown} />}
       {here && tab === "files" && <Files key={here.path} tree={here} changed={changed ?? []} spot={spot} setSpot={setSpot} />}
     </>

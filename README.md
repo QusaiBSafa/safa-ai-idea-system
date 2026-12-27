@@ -14,6 +14,7 @@ A desktop app for Linux, Windows and macOS that shows what needs you across Slac
 - **Changes and files:** shows what a ticket changed, one file at a time, and lets you read the worktree and find a class or function.
 - **Skills:** lists the skills and commands of the repository and your own, each with a prompt for the ticket.
 - **Reproduce and output:** writes a prompt that reproduces a ticket's issue in the running app, and keeps the plans and screenshots that Claude makes. You can add them to the Jira ticket.
+- **Errors:** records failed commands and long waits for permission in Claude sessions that Safa starts, and suggests a change to CLAUDE.md, a skill or settings so the next run goes better. You see it before it is saved.
 - **Pull requests:** shows what will be pushed, then pushes and opens the pull request when you say so.
 
 ## Run it

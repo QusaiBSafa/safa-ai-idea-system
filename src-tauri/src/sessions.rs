@@ -57,6 +57,127 @@ pub struct Report {
     pub result: Option<Outcome>,
 }
 
+/// A Claude step, and whether it can be told something now.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    pub id: String,
+    pub name: String,
+    pub started_at: u64,
+    pub running: bool,
+    /// Claude is waiting for an answer to a permission question.
+    pub asking: bool,
+}
+
+/// Errors that look alike.
+#[derive(Debug, Serialize)]
+pub struct Problem {
+    pub key: String,
+    pub title: String,
+    pub chip: String,
+    pub log: String,
+    /// The step where it happened last.
+    pub step: String,
+    pub count: u32,
+    pub at: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Errors {
+    pub sessions: Vec<Summary>,
+    pub problems: Vec<Problem>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Event {
+    at: u64,
+    event: String,
+    tool: String,
+    command: String,
+    error: String,
+    interrupted: bool,
+}
+
+const LONG_WAIT_MS: u64 = 60_000;
+
+/// The command that runs `safad hook` for each event of one session.
+pub fn hook_settings(program: &Path, events: &Path) -> Value {
+    let hooks = serde_json::json!([{ "hooks": [{ "type": "command", "command": program, "args": ["hook", events], "timeout": 5 }] }]);
+    let each = ["PostToolUseFailure", "PermissionRequest", "PostToolUse", "StopFailure", "Stop", "SessionEnd"];
+    serde_json::json!({ "hooks": each.iter().map(|e| (e.to_string(), hooks.clone())).collect::<serde_json::Map<_, _>>() })
+}
+
+fn events(dir: &Path) -> Vec<Event> {
+    let mut text = vec![];
+    if let Ok(file) = fs::File::open(dir.join("events.jsonl")) {
+        let _ = file.take(5 << 20).read_to_end(&mut text);
+    }
+    String::from_utf8_lossy(&text).lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
+
+fn first(text: &str) -> String {
+    text.lines().next().unwrap_or_default().chars().take(200).collect()
+}
+
+/// Puts one event with the others like it.
+fn note(list: &mut Vec<Problem>, found: Problem, waited: u64) {
+    match list.iter_mut().find(|p| p.key == found.key) {
+        Some(p) => {
+            p.count += 1;
+            if found.at >= p.at {
+                (p.at, p.log, p.step) = (found.at, found.log, found.step);
+            }
+            if waited == 0 && p.chip != "Stopped Claude" {
+                p.chip = format!("Failed {} times", p.count);
+            }
+        }
+        None => list.push(found),
+    }
+}
+
+/// The errors of a ticket's sessions, or of one of them. Plain rules, no AI.
+pub fn errors(root: &Path, ticket: &str, only: &str, now: u64) -> Errors {
+    let mut sessions = vec![];
+    let mut problems: Vec<Problem> = vec![];
+    for (meta, dir) in of_ticket(root, ticket) {
+        let all = events(&dir);
+        let running = meta.ended_at.is_none();
+        let asking = running && all.last().is_some_and(|e| e.event == "PermissionRequest");
+        sessions.push(Summary { id: meta.id.clone(), name: meta.name.clone(), started_at: meta.started_at, running, asking });
+        if !only.is_empty() && only != meta.id {
+            continue;
+        }
+        for (i, e) in all.iter().enumerate() {
+            let what = if e.command.is_empty() { e.tool.clone() } else { first(&e.command) };
+            let shown = if e.command.is_empty() { e.error.clone() } else { format!("$ {}\n{}", e.command, e.error).trim_end().to_string() };
+            let problem = |key: String, title: String, chip: &str, log: String| Problem { key, title, chip: chip.into(), log, step: meta.name.clone(), count: 1, at: e.at };
+            match e.event.as_str() {
+                "PostToolUseFailure" if !e.interrupted => {
+                    let key = format!("{}\u{1f}{}\u{1f}{}", e.tool, first(&e.command), first(&e.error));
+                    note(&mut problems, problem(key, format!("`{what}` failed"), "Failed once", shown), 0);
+                }
+                "StopFailure" => {
+                    let key = format!("stop\u{1f}{}", first(&e.error));
+                    note(&mut problems, problem(key, "Claude stopped with an error".into(), "Stopped Claude", e.error.clone()), 0);
+                }
+                "PermissionRequest" => {
+                    let until = all.get(i + 1).map_or(if running { now } else { e.at }, |next| next.at);
+                    let waited = until.saturating_sub(e.at);
+                    if waited >= LONG_WAIT_MS {
+                        let key = format!("wait\u{1f}{}\u{1f}{}", e.tool, first(&e.command));
+                        let title = format!("Claude waited for permission to run `{what}`");
+                        note(&mut problems, problem(key, title, &format!("Waited {} min", waited / 60_000), shown), waited);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    problems.sort_by(|a, b| b.at.cmp(&a.at));
+    Errors { sessions, problems }
+}
+
 const KEEP_MS: u64 = 60 * 24 * 3600 * 1000;
 const MAX_IMAGE: u64 = 10 << 20;
 const MAX_TEXT: u64 = 1 << 20;
@@ -276,6 +397,34 @@ pub fn read_output(root: &Path, ticket: &str, id: &str, file: &str) -> Result<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn groups_errors_and_long_waits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (id, dir) = create(tmp.path(), "PAY-1", "Write the code", "/w").unwrap();
+        let lines = [
+            r#"{"at":1000,"event":"PostToolUseFailure","tool":"Bash","command":"npm test","error":"Exit code 1\nboom"}"#,
+            r#"{"at":2000,"event":"PostToolUseFailure","tool":"Bash","command":"npm test","error":"Exit code 1\nbang"}"#,
+            r#"{"at":3000,"event":"PostToolUseFailure","tool":"Bash","command":"sleep 9","error":"stopped","interrupted":true}"#,
+            r#"{"at":4000,"event":"PermissionRequest","tool":"Bash","command":"make db"}"#,
+            r#"{"at":364000,"event":"PostToolUse","tool":"Bash"}"#,
+            r#"{"at":365000,"event":"PermissionRequest","tool":"Bash","command":"ls"}"#,
+            r#"{"at":366000,"event":"PostToolUse","tool":"Bash"}"#,
+            "half a li",
+            r#"{"at":400000,"event":"PermissionRequest","tool":"Write","command":"/w/a"}"#,
+        ];
+        fs::write(dir.join("events.jsonl"), lines.join("\n")).unwrap();
+        let found = errors(tmp.path(), "PAY-1", "", 401_000);
+        let seen: Vec<_> = found.problems.iter().map(|p| (p.title.as_str(), p.chip.as_str())).collect();
+        assert_eq!(seen, [("Claude waited for permission to run `make db`", "Waited 6 min"), ("`npm test` failed", "Failed 2 times")]);
+        assert_eq!(found.problems[1].log, "$ npm test\nExit code 1\nbang");
+        assert!(found.sessions[0].asking && found.sessions[0].running);
+        ended(&dir, 0);
+        assert!(!errors(tmp.path(), "PAY-1", &id, 900_000).sessions[0].asking);
+        assert!(errors(tmp.path(), "PAY-1", "other", 900_000).problems.is_empty());
+        let hooks = hook_settings(Path::new("/a b/safad"), &dir.join("events.jsonl"));
+        assert_eq!(hooks["hooks"]["Stop"][0]["hooks"][0]["args"][0], "hook");
+    }
 
     #[test]
     fn keeps_and_guards_what_a_session_made() {

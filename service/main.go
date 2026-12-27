@@ -45,6 +45,7 @@ type params struct {
 	Secret      string   `json:"secret"`
 	Path        string   `json:"path"`
 	Skills      []Skill  `json:"skills"`
+	Error       string   `json:"error"`
 }
 
 func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (any, error) {
@@ -93,6 +94,12 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 			return nil, err
 		}
 		return a.ask(ctx, cfg, dir, draftPrompt(i), false)
+	case "fix.suggest": // not for the window: Rust checks the folder first
+		answer, err := a.ask(ctx, cfg, p.Path, fixPrompt(p.Error, p.Text, p.Skills), true)
+		if err != nil {
+			return nil, err
+		}
+		return parseFix(answer)
 	case "pr.create":
 		return a.openPR(ctx, p.Repo, p.Title, p.Description, p.Branch, p.Base)
 	}
@@ -211,6 +218,11 @@ func serve(in io.Reader, out io.Writer, endpoints Endpoints) {
 }
 
 func main() {
+	// Claude Code runs this from a session's hooks.
+	if len(os.Args) == 3 && os.Args[1] == "hook" {
+		hook(os.Stdin, os.Args[2], time.Now())
+		return
+	}
 	e := defaultEndpoints
 	// For automated tests only: use stand-in servers on this computer.
 	if os.Getenv("SAFA_TEST") == "1" {

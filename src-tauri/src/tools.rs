@@ -60,6 +60,8 @@ pub struct Run<'a> {
     pub id: &'a str,
     /// The only folder outside the worktree that the AI may write to.
     pub output: &'a Path,
+    /// Hooks that record errors, added to the user's own settings.
+    pub settings: &'a Path,
     /// A run that reproduces a ticket's issue in the running app.
     pub reproduce: bool,
     /// Claude in Chrome works with a plan sign-in only.
@@ -112,7 +114,7 @@ pub fn step(ai: &str, tools: &BTreeMap<String, String>, prompt: &str, run: &Run)
         vec!["--sandbox".into(), "workspace-write".into(), "--add-dir".into(), output, prompt]
     } else {
         let mut args = vec![prompt, "--disallowedTools".into(), "Bash(git push),Bash(git push *)".into()];
-        args.extend(["--session-id".into(), run.id.into(), "--add-dir".into(), output, "--allowedTools".into(), edit_rule(run.output)]);
+        args.extend(["--settings".into(), run.settings.to_string_lossy().into_owned(), "--session-id".into(), run.id.into(), "--add-dir".into(), output, "--allowedTools".into(), edit_rule(run.output)]);
         if run.chrome {
             args.push("--chrome".into());
         }
@@ -140,7 +142,7 @@ mod tests {
     }
 
     fn run() -> Run<'static> {
-        Run { id: "0b0e7a3e-0000-4000-8000-000000000000", output: Path::new("/data/out"), reproduce: false, chrome: false }
+        Run { id: "0b0e7a3e-0000-4000-8000-000000000000", output: Path::new("/data/out"), settings: Path::new("/data/s.json"), reproduce: false, chrome: false }
     }
 
     #[test]
@@ -149,7 +151,7 @@ mod tests {
         assert!(l.args[0].starts_with("Fix PAY-1; $(rm x)\n"), "the prompt is one argument");
         assert!(l.args[0].ends_with("in /data/out."));
         assert!(l.args[2].contains("git push"));
-        assert_eq!(l.args[3..], ["--session-id", run().id, "--add-dir", "/data/out", "--allowedTools", "Edit(//data/out/**)"]);
+        assert_eq!(l.args[3..], ["--settings", "/data/s.json", "--session-id", run().id, "--add-dir", "/data/out", "--allowedTools", "Edit(//data/out/**)"]);
         let codex = step("codex", &tools("/bin/codex"), "Fix", &run()).unwrap();
         assert_eq!(codex.args[..4], ["--sandbox", "workspace-write", "--add-dir", "/data/out"]);
         let repro = step("claude", &tools("/bin/claude"), "Reproduce it", &Run { reproduce: true, chrome: true, ..run() }).unwrap();

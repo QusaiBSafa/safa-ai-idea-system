@@ -112,7 +112,12 @@ fn commands_in(list: &mut Vec<Skill>, group: &'static str, prefix: &str, dir: &P
 fn plugins(list: &mut Vec<Skill>, config: &Path, repo: &Path) {
     let Some(known) = read_start(&config.join("plugins/installed_plugins.json")).and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return };
     let Some(known) = known["plugins"].as_object() else { return };
+    let settings = read_start(&config.join("settings.json")).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_default();
     for (id, installs) in known {
+        // A plugin that the user turned off offers no skills.
+        if settings["enabledPlugins"][id.as_str()] == false {
+            continue;
+        }
         let plugin = id.split('@').next().unwrap_or_default();
         let installs = installs.as_array().cloned().unwrap_or_else(|| vec![installs.clone()]);
         for install in installs {
@@ -172,6 +177,8 @@ mod tests {
                 ("tools:shout", "Shout", "global"),
             ]
         );
+        write(&config, "settings.json", r#"{"enabledPlugins":{"tools@market":false}}"#);
+        assert_eq!(list(&tree, &tree, &config).len(), 3);
         write(&config, "plugins/installed_plugins.json", "not json");
         assert_eq!(list(&tree, &tree, &config).len(), 3);
     }
