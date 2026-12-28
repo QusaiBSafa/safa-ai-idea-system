@@ -42,10 +42,11 @@ type Limit struct {
 // Account is what Snow last heard about a plan. The limits come with answers of
 // the AI, so Snow never signs in or asks for them by itself.
 type Account struct {
-	AI     string    `json:"ai"`
-	Plan   string    `json:"plan"`
-	Limits []Limit   `json:"limits"`
-	At     time.Time `json:"at"`
+	AI       string    `json:"ai"`
+	Plan     string    `json:"plan"`
+	Limits   []Limit   `json:"limits"`
+	At       time.Time `json:"at"`
+	SignedIn bool      `json:"signedIn"`
 }
 
 const (
@@ -180,7 +181,7 @@ func (u *usage) heard(ai, plan string, limits []Limit, at time.Time) bool {
 		}
 	}
 	slices.SortFunc(limits, func(x, y Limit) int { return strings.Compare(x.Name, y.Name) }) // "5-hour" comes first
-	u.accounts[ai] = Account{AI: ai, Plan: plan, Limits: limits, At: at}
+	u.accounts[ai] = Account{AI: ai, Plan: plan, Limits: limits, At: at, SignedIn: true}
 	return true
 }
 
@@ -283,6 +284,9 @@ func (a *App) readUsage(ctx context.Context) Usage {
 	for _, ai := range []string{"claude", "codex"} {
 		acc := u.accounts[ai].current(now)
 		acc.AI = ai
+		if ai == "codex" {
+			acc.SignedIn = codexSignedIn()
+		}
 		if acc.Limits == nil {
 			acc.Limits = []Limit{}
 		}

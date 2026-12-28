@@ -60,7 +60,7 @@ func (s AutoReview) options() ReviewOptions {
 func chosenRepos(cfg Config) map[string]bool {
 	out := map[string]bool{}
 	s := cfg.Settings.AutoReview
-	if !s.On {
+	if !s.On || cfg.Settings.hides("reviews") { // hiding Reviews pauses it
 		return out
 	}
 	for _, r := range cfg.Settings.Repos {
@@ -206,6 +206,7 @@ func (a *App) autoAct(ctx context.Context, p PullRequest) {
 	id := prKey(p)
 	a.mu.Lock()
 	s := a.cfg.Settings.AutoReview
+	s.On = s.On && !a.cfg.Settings.hides("reviews")
 	var r Review
 	if stored := a.data.Reviews[id]; stored != nil {
 		r = *stored

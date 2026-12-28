@@ -51,7 +51,7 @@ export function Reviews() {
               )}
             </button>
           ))}
-          {!list.length && <p className="none">Pull requests that ask for your review are listed here after a check. On GitHub, Snow looks only in the repositories that you added in Connections.</p>}
+          {!list.length && <p className="none">Pull requests that ask for your review are listed here after a check. On GitHub, Snow looks only in the repositories that you added in Settings.</p>}
         </section>
         {current ? <One key={prKey(current)} pr={current} review={state.reviews[prKey(current)]} /> : <section className="detail empty" />}
       </div>
@@ -72,7 +72,7 @@ function One({ pr, review }: { pr: PullRequest; review?: Review }) {
     run(async () => {
       if (keep) {
         await api.setReview(options);
-        saveSettings({ ...settings, review: options });
+        saveSettings({ review: options });
       }
       setSkip([]);
       await service("review.start", { id, options });

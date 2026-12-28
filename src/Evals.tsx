@@ -16,7 +16,7 @@ export function Evals({ ticket, tree, sessions, reload }: { ticket: string; tree
   // Starts at the newest evaluation, and stays there when a new session begins.
   const newest = (sessions.find((s) => s.eval) ?? sessions[0])?.id ?? "";
   useEffect(() => setPicked((p) => p || newest), [newest]);
-  if (settings.ai === "codex" && !sessions.length) return <div className="none">Snow evaluates Claude Code sessions only. Choose it in Connections.</div>;
+  if (settings.ai === "codex" && !sessions.length) return <div className="none">Snow evaluates Claude Code sessions only. Choose it in Settings.</div>;
   const current = sessions.find((s) => s.id === picked) ?? sessions[0];
   return (
     <div className="pane">

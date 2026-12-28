@@ -99,8 +99,8 @@ export function Tickets() {
             {!connected.includes("jira") ? (
               <>
                 Connect Jira to see your tickets.{" "}
-                <button type="button" className="link" onClick={() => go({ name: "connect" })}>
-                  Open Connections
+                <button type="button" className="link" onClick={() => go({ name: "settings", part: "tools" })}>
+                  Open Settings
                 </button>
               </>
             ) : rows.length === 0 ? (

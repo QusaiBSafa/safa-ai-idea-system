@@ -8,20 +8,12 @@ import { Files, type Spot } from "./Files";
 import { Output } from "./Output";
 import { Reproduce } from "./Reproduce";
 import { Skills } from "./Skills";
+import { isShown, ticketTabs, type Tab } from "./hidden";
 import { branchName, failedChecks, openTree, prFor, repoOf, standardSteps, withComments } from "./logic";
 import { tokens } from "./taskLogic";
-import { openTerminal, type Session as Terminal } from "./terminals";
+import { openTerminal, useSessions, type Session as Terminal } from "./terminals";
 import { TokensPanel } from "./Usage";
 import { Action, Choice, Dialog, Icon, PanelButton, Terminals, usePoll, useSnow } from "./ui";
-
-type Tab = "work" | "changes" | "files" | "output" | "evals";
-const tabs: [Tab, string][] = [
-  ["work", "Work"],
-  ["changes", "Changes"],
-  ["files", "Files"],
-  ["output", "Output"],
-  ["evals", "Evals"],
-];
 
 export function TicketScreen({ id }: { id: string }) {
   const { state, trees, work, go, settings, saveWork, run, reloadTrees, usage, shut } = useSnow();
@@ -34,8 +26,10 @@ export function TicketScreen({ id }: { id: string }) {
   const [closing, setClosing] = useState(false);
   const here = trees.find((w) => w.path === path) ?? linked;
   const place = here?.path ?? repo;
-  const [picked, setTab] = useState<Tab>("work");
-  const tab = here ? picked : "work";
+  const [picked, setTab] = useState<Tab>();
+  const { tab, list } = ticketTabs(settings, picked, !!here);
+  const noWork = !isShown(settings, "work") && tab !== "work";
+  const running = useSessions().filter((s) => s.place === place && !s.closed).length;
   const [against, setAgainst] = useState<Against>("base");
   const [spot, setSpot] = useState<Spot>({ file: "", line: 0 });
   const [changes, setChanges] = useState<{ of: string; files: Changed[] }>();
@@ -54,14 +48,15 @@ export function TicketScreen({ id }: { id: string }) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const loadSessions = () => api.listSessions(id).then(setSessions, () => {});
   usePoll(loadSessions, 3, [id]);
-  const failed = failedChecks(sessions, work[id]?.fixed);
+  const evals = isShown(settings, "evals");
+  const failed = evals ? failedChecks(sessions, work[id]?.fixed) : 0;
 
   if (!ticket)
     return (
       <div className="none">
         <p>{id} is no longer in your list of open tickets.</p>
         <button type="button" className="btn" onClick={() => go({ name: "tickets" })}>
-          Back to tickets
+          Back
         </button>
       </div>
     );
@@ -75,15 +70,19 @@ export function TicketScreen({ id }: { id: string }) {
       await openTerminal("step", here.path, step.name, withComments(step.prompt, /answer|comment|feedback/i.test(step.name) ? pr : undefined), id);
     });
 
+  const ship = here && !here.main && <Ship key={here.path} tree={here} ticket={ticket} pr={pr} seeChanges={tab === "changes" ? undefined : () => setTab("changes")} />;
+
   return (
     <>
       <header className="ticket-top">
         <div>
           <div className="line">
-            <button type="button" className="link" onClick={() => go({ name: "tickets" })}>
-              <Icon name="back" size={14} />
-              Tickets
-            </button>
+            {isShown(settings, "tickets") && (
+              <button type="button" className="link" onClick={() => go({ name: "tickets" })}>
+                <Icon name="back" size={14} />
+                Tickets
+              </button>
+            )}
             <code>{id}</code>
             <span className="chip plain">{ticket.status}</span>
           </div>
@@ -100,7 +99,7 @@ export function TicketScreen({ id }: { id: string }) {
       </header>
       <div className="views">
         <div className="tabs" role="group" aria-label="Ticket views">
-          {(here ? tabs : tabs.slice(0, 1)).map(([name, label]) => (
+          {list.map(({ id: name, name: label }) => (
             <button key={name} type="button" aria-pressed={tab === name} onClick={() => setTab(name)}>
               {label}
               {name === "changes" && !!changed?.length && <span className="count">{changed.length}</span>}
@@ -126,6 +125,7 @@ export function TicketScreen({ id }: { id: string }) {
                 await run(reloadTrees);
                 if (settings.autoSwitch) {
                   setPath(w.path);
+                  setTab("work"); // where the terminal is, also when this tab is hidden
                   await run(() => openTerminal("shell", w.path, "Shell"));
                 }
               }}
@@ -154,14 +154,16 @@ export function TicketScreen({ id }: { id: string }) {
                   <span>
                     All {sessions.length} sessions of this ticket: {tokens(usage?.tickets[id] ?? 0)}
                   </span>
-                  <button type="button" className="link" onClick={() => setTab("evals")}>
-                    See all
-                  </button>
+                  {evals && (
+                    <button type="button" className="link" onClick={() => setTab("evals")}>
+                      See all
+                    </button>
+                  )}
                 </div>
               )
             }
           >
-            {here && !here.main && <Ship key={here.path} tree={here} ticket={ticket} pr={pr} seeChanges={() => setTab("changes")} />}
+            {!noWork && ship}
           </TokensPanel>
         </section>
         {shut.right ? <Strip panel="right" name="Suggested workflow" /> : <section className="right" aria-label="Suggested workflow">
@@ -195,6 +197,20 @@ export function TicketScreen({ id }: { id: string }) {
       {here && tab === "evals" && <Evals key={here.path} ticket={id} tree={here} sessions={sessions} reload={loadSessions} />}
       {here && tab === "output" && <Output ticket={id} items={made} first={shown} />}
       {here && tab === "files" && <Files key={here.path} tree={here} changed={changed ?? []} spot={spot} setSpot={setSpot} />}
+      {here && noWork && (
+        <div className="no-work">
+          {ship}
+          {running > 0 && (
+            <div className="line running">
+              <Icon name="terminal" />
+              <span>{running === 1 ? "1 terminal is still running." : `${running} terminals are still running.`}</span>
+              <button type="button" className="link" onClick={() => setTab("work")}>
+                {running === 1 ? "Open it" : "Open them"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -300,8 +316,8 @@ function NewWorktree({ ticket, repo, setRepo, created }: { ticket: Ticket; repo:
       <div className="new-tree">
         <h2>Add a repository first</h2>
         <p>Snow creates worktrees from repositories on this computer.</p>
-        <button type="button" className="btn main" onClick={() => go({ name: "connect" })}>
-          Open Connections
+        <button type="button" className="btn main" onClick={() => go({ name: "settings", part: "repos" })}>
+          Open Settings
         </button>
       </div>
     );
@@ -349,7 +365,7 @@ function NewWorktree({ ticket, repo, setRepo, created }: { ticket: Ticket; repo:
           Create worktree
         </Action>
         <label className="tick">
-          <input type="checkbox" checked={settings.autoSwitch} onChange={(e) => saveSettings({ ...settings, autoSwitch: e.target.checked })} />
+          <input type="checkbox" checked={settings.autoSwitch} onChange={(e) => saveSettings({ autoSwitch: e.target.checked })} />
           Open a terminal in it when it is ready
         </label>
       </div>
@@ -383,7 +399,7 @@ function TreeBar({ here, linked, pick, close }: { here: Worktree; linked?: Workt
 }
 
 /** What is not on the server yet. Nothing leaves this computer until a button here is pressed. */
-function Ship({ tree, ticket, pr, seeChanges }: { tree: Worktree; ticket: Ticket; pr?: PullRequest; seeChanges: () => void }) {
+function Ship({ tree, ticket, pr, seeChanges }: { tree: Worktree; ticket: Ticket; pr?: PullRequest; seeChanges?: () => void }) {
   const { run, settings } = useSnow();
   const [status, setStatus] = useState<GitStatus>();
   const [diff, setDiff] = useState<string>();
@@ -442,9 +458,11 @@ function Ship({ tree, ticket, pr, seeChanges }: { tree: Worktree; ticket: Ticket
   return (
     <div className="ship quiet-bar">
       <span>{status.changed > 0 ? `${status.changed} changed ${status.changed === 1 ? "file" : "files"}, not committed yet.` : "Nothing to push."}</span>
-      <button type="button" className="link" onClick={seeChanges}>
-        See changes
-      </button>
+      {seeChanges && (
+        <button type="button" className="link" onClick={seeChanges}>
+          See changes
+        </button>
+      )}
     </div>
   );
 }

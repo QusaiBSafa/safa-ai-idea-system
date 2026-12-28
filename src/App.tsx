@@ -1,17 +1,20 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, service, type Boot, type Settings, type State, type Usage, type Work, type Worktree } from "./api";
+import { api, service, type Boot, type Hideable, type Settings, type State, type Usage, type Work, type Worktree } from "./api";
 import { CatchUp } from "./CatchUp";
 import { CloseDialog, ClosedToast, ClosedTrees } from "./closing";
 import { Connect } from "./Connect";
+import { firstScreen, isShown, openable } from "./hidden";
 import { needsYou, openTree, toReview } from "./logic";
 import { AutoReview } from "./AutoReview";
 import { Reviews } from "./Reviews";
-import { accountName, needsNow, tokens } from "./taskLogic";
+import { accountName, accountOf, fullLimit, needsNow, tokens } from "./taskLogic";
 import { ReminderPopup, Tasks } from "./Tasks";
 import { listenForExits, useSessions } from "./terminals";
 import { TicketScreen } from "./TicketScreen";
 import { Tickets } from "./Tickets";
+import { SettingsScreen } from "./Settings";
+import { isTool } from "./setup";
 import { Icon, SnowContext, usePoll, useSnow, type Panel, type Snow, type Screen } from "./ui";
 import { UsageBar } from "./Usage";
 
@@ -35,12 +38,16 @@ export function App() {
   const [screen, go] = useState<Screen>({ name: "catchup" });
   const [problem, setProblem] = useState("");
   const [toast, setToast] = useState("");
-  const [said, say] = useState("");
+  const [said, setSaid] = useState<{ text: string; undo?: () => unknown }>();
+  const say = useCallback((text: string, undo?: () => unknown) => setSaid(text ? { text, undo } : undefined), []);
   const [usage, setUsage] = useState<Usage>();
   const [shut, setShut] = useState<Record<Panel, boolean>>(() => ({ left: false, right: false, tokens: false, ...kept.read("shut", {}) }));
   // Slow work saves its result later, so it must add to what is saved by then.
   const latest = useRef(work);
   latest.current = work;
+  // Settings change faster than they are saved, and are saved one at a time.
+  const settings = useRef<Settings>(null!);
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
 
   const run = useCallback(async <T,>(task: () => Promise<T>) => {
     try {
@@ -58,7 +65,9 @@ export function App() {
   }, []);
 
   const reload = useCallback(async () => {
+    await saving.current;
     const b = await api.boot();
+    settings.current = b.settings;
     setBoot(b);
     setState(b.state);
     setWork(b.work);
@@ -69,11 +78,12 @@ export function App() {
     const stops = [listen<State>("state", (e) => setState(e.payload)), listen<string>("problem", (e) => setProblem(e.payload)), listenForExits()];
     void run(async () => {
       const b = await api.boot();
+      settings.current = b.settings;
       setBoot(b);
       setState(b.state);
       setWork(b.work);
       if (b.problem) setProblem(b.problem);
-      if (!b.connected.some((c) => c !== "ai")) go({ name: "connect" });
+      go(b.connected.some(isTool) ? firstScreen(b.settings) : { name: "connect" });
       await reloadTrees();
     });
     return () => stops.forEach((s) => void s.then((stop) => stop()));
@@ -93,14 +103,14 @@ export function App() {
     return () => clearTimeout(timer);
   }, [said]);
   // Goes back to the first AI when its limit was reset, if the user asked for that.
-  const change = useRef<(s: Settings) => void>(() => {});
+  const change = useRef<(s: Partial<Settings>) => void>(() => {});
   usePoll(
     () => {
       const back = kept.read<{ ai: Settings["ai"]; at: string } | null>("back", null);
       if (!back || !boot || Date.now() < Date.parse(back.at)) return;
       kept.write("back", null);
       if (boot.settings.ai === back.ai) return;
-      change.current({ ...boot.settings, ai: back.ai });
+      change.current({ ai: back.ai });
       say(`The limit was reset, so Snow uses ${accountName(back.ai)} again.`);
     },
     20,
@@ -122,7 +132,8 @@ export function App() {
     state,
     work,
     trees,
-    go,
+    go: (s) => go(openable(settings.current, s)),
+    home: () => go(firstScreen(settings.current)),
     run,
     reload,
     reloadTrees,
@@ -133,10 +144,16 @@ export function App() {
       setWork(latest.current);
       void run(() => api.saveWork(key, next));
     },
-    saveSettings: (settings) => {
-      if (settings.ai !== boot.settings.ai) kept.write("back", null); // the user chose again
-      setBoot({ ...boot, settings });
-      void run(() => api.setPreferences(settings));
+    saveSettings: (change) => {
+      const old = settings.current;
+      const next = { ...old, ...change };
+      if (next.ai !== old.ai) {
+        kept.write("back", null); // the user chose again
+        [next.aiAuth, next.otherAuth] = [old.otherAuth, old.aiAuth];
+      }
+      settings.current = next;
+      setBoot((b) => b && { ...b, settings: next });
+      saving.current = saving.current.then(() => run(() => api.setPreferences(next)));
     },
     usage,
     shut,
@@ -146,12 +163,15 @@ export function App() {
       kept.write("shut", next);
     },
     switchAI: (ai, until) => {
-      snow.saveSettings({ ...boot.settings, ai });
-      if (until) kept.write("back", { ai: boot.settings.ai, at: until });
+      const before = settings.current.ai;
+      snow.saveSettings({ ai });
+      if (until) kept.write("back", { ai: before, at: until });
     },
     say,
   };
   change.current = snow.saveSettings;
+  // A hidden bar comes back for a limit that is reached.
+  const showBar = isShown(boot.settings, "bar") || (boot.settings.aiAuth !== "key" && !!fullLimit(accountOf(usage, boot.settings.ai)));
   return (
     <SnowContext value={snow}>
       {screen.name === "connect" ? (
@@ -166,20 +186,33 @@ export function App() {
               {screen.name === "reviews" && <Reviews />}
               {screen.name === "auto" && <AutoReview />}
               {screen.name === "tasks" && <Tasks first={screen.id} />}
+              {screen.name === "settings" && <SettingsScreen key={screen.part} first={screen.part} />}
               {screen.name === "ticket" && <TicketScreen key={screen.key} id={screen.key} />}
             </main>
           </div>
-          <UsageBar />
+          {showBar && <UsageBar />}
           <div className="corner">
             {said && (
               <div className="toast" role="status">
-                <span>{said}</span>
+                <span>{said.text}</span>
+                {said.undo && (
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      say("");
+                      void said.undo?.();
+                    }}
+                  >
+                    Undo
+                  </button>
+                )}
                 <button type="button" className="icon" aria-label="Dismiss" onClick={() => say("")}>
                   <Icon name="close" />
                 </button>
               </div>
             )}
-            <ReminderPopup open={screen.name === "tasks" ? screen.id : undefined} />
+            {isShown(boot.settings, "tasks") && <ReminderPopup open={screen.name === "tasks" ? screen.id : undefined} />}
           </div>
         </div>
       )}
@@ -190,7 +223,7 @@ export function App() {
 }
 
 function Sidebar({ screen }: { screen: Screen }) {
-  const { state, trees, work, go, connected, settings, tools, usage } = useSnow();
+  const { state, trees, work, go, connected, settings, usage } = useSnow();
   const [closing, setClosing] = useState<string>();
   const sessions = useSessions();
   const open = state.tickets.flatMap((t) => {
@@ -200,36 +233,43 @@ function Sidebar({ screen }: { screen: Screen }) {
   const closingTicket = open.find((o) => o.t.key === closing);
   const count = needsYou(state.items);
   const waiting = toReview(state).filter((p) => p.reviewWanted).length;
-  const ai = settings.ai === "codex" ? "Codex" : "Claude Code";
-  const wanted = connected.filter((c) => c !== "ai").length;
   const tasks = state.tasks.filter(needsNow).length;
-  const broken = Object.keys(state.errors).length;
+  const broken = connected.filter((c) => isTool(c) && state.errors[c]).length;
+  const shows = (id: Hideable) => isShown(settings, id);
   return (
     <aside className="side">
       <div className="word">Snow</div>
       <nav aria-label="Main">
-        <button type="button" aria-current={screen.name === "catchup" ? "page" : undefined} onClick={() => go({ name: "catchup" })}>
-          <Icon name="inbox" size={18} />
-          Catch-up
-          {count > 0 && <span className="count wait">{count}</span>}
-        </button>
-        <button type="button" aria-current={screen.name === "tickets" || screen.name === "ticket" ? "page" : undefined} onClick={() => go({ name: "tickets" })}>
-          <Icon name="list" size={18} />
-          Tickets
-          <span className="count">{state.tickets.length}</span>
-        </button>
-        <button type="button" aria-current={screen.name === "reviews" || screen.name === "auto" ? "page" : undefined} onClick={() => go({ name: "reviews" })}>
-          <Icon name="eye" size={18} />
-          Reviews
-          {waiting > 0 && <span className="count wait">{waiting}</span>}
-        </button>
-        <button type="button" aria-current={screen.name === "tasks" ? "page" : undefined} onClick={() => go({ name: "tasks" })}>
-          <Icon name="task" size={18} />
-          My tasks
-          {tasks > 0 && <span className="count wait">{tasks}</span>}
-        </button>
+        {shows("catchup") && (
+          <button type="button" aria-current={screen.name === "catchup" ? "page" : undefined} onClick={() => go({ name: "catchup" })}>
+            <Icon name="inbox" size={18} />
+            Catch-up
+            {count > 0 && <span className="count wait">{count}</span>}
+          </button>
+        )}
+        {shows("tickets") && (
+          <button type="button" aria-current={screen.name === "tickets" || screen.name === "ticket" ? "page" : undefined} onClick={() => go({ name: "tickets" })}>
+            <Icon name="list" size={18} />
+            Tickets
+            <span className="count">{state.tickets.length}</span>
+          </button>
+        )}
+        {shows("reviews") && (
+          <button type="button" aria-current={screen.name === "reviews" || screen.name === "auto" ? "page" : undefined} onClick={() => go({ name: "reviews" })}>
+            <Icon name="eye" size={18} />
+            Reviews
+            {waiting > 0 && <span className="count wait">{waiting}</span>}
+          </button>
+        )}
+        {shows("tasks") && (
+          <button type="button" aria-current={screen.name === "tasks" ? "page" : undefined} onClick={() => go({ name: "tasks" })}>
+            <Icon name="task" size={18} />
+            My tasks
+            {tasks > 0 && <span className="count wait">{tasks}</span>}
+          </button>
+        )}
       </nav>
-      {open.length > 0 && (
+      {shows("trees") && open.length > 0 && (
         <nav aria-label="Open worktrees" className="trees">
           <h2>Open worktrees</h2>
           {open.map(({ t, running, used }) => (
@@ -252,17 +292,18 @@ function Sidebar({ screen }: { screen: Screen }) {
           ))}
         </nav>
       )}
-      <ClosedTrees />
+      {shows("trees") && <ClosedTrees />}
       {closingTicket && <CloseDialog ticket={closingTicket.t} tree={closingTicket.w} done={() => setClosing(undefined)} />}
       <div className="foot">
-        <button type="button" onClick={() => go({ name: "connect" })}>
-          <Icon name="plug" size={18} />
-          Connections
+        <button type="button" aria-current={screen.name === "settings" ? "page" : undefined} onClick={() => go({ name: "settings" })}>
+          <Icon name="sliders" size={18} />
+          Settings
+          {broken > 0 && (
+            <span className="chip bad end">
+              {broken} {broken === 1 ? "problem" : "problems"}
+            </span>
+          )}
         </button>
-        <p>
-          {tools.includes(settings.ai) ? `${ai} was found on this computer.` : `${ai} was not found on this computer.`}{" "}
-          {broken ? `${broken} of ${wanted} services could not be checked.` : `${wanted} ${wanted === 1 ? "service" : "services"} connected.`}
-        </p>
       </div>
     </aside>
   );

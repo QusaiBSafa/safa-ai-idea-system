@@ -1,12 +1,15 @@
 package main
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Settings holds everything that is safe to keep in a plain file.
 type Settings struct {
 	AI        string `json:"ai"`       // "claude" or "codex"
 	AIAuth    string `json:"aiAuth"`   // "plan" or "key"
-	Schedule  string `json:"schedule"` // "hourly", "daily" or "manual"
+	Schedule  string `json:"schedule"` // "often", "hourly", "daily" or "manual"
 	DailyAt   string `json:"dailyAt"`  // "09:00"
 	Jira      Site   `json:"jira"`
 	Bitbucket Site   `json:"bitbucket"`
@@ -14,7 +17,12 @@ type Settings struct {
 
 	Review     ReviewOptions `json:"review"`
 	AutoReview AutoReview    `json:"autoReview"`
+
+	// Hidden lists what the user switched off, such as "reviews" or "evals".
+	Hidden []string `json:"hidden"`
 }
+
+func (s Settings) hides(name string) bool { return slices.Contains(s.Hidden, name) }
 
 type Site struct {
 	URL   string `json:"url"`

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type ServiceName = "slack" | "jira" | "bitbucket" | "github" | "ai";
+export type ServiceName = "slack" | "jira" | "bitbucket" | "github" | "claude" | "codex";
 export type Message = { by: string; at: string; text: string; mine: boolean };
 export type Item = {
   id: string;
@@ -107,7 +107,7 @@ export type TaskRun = {
   branch: string;
 };
 export type Limit = { name: string; used: number; resets: string };
-export type Account = { ai: string; plan: string; limits: Limit[]; at: string };
+export type Account = { ai: string; plan: string; limits: Limit[]; at: string; signedIn: boolean };
 export type SessionUse = { input: number; cache: number; output: number; total: number; memory: number };
 export type Usage = {
   accounts: Account[];
@@ -133,8 +133,10 @@ export type State = {
 export type Repo = { path: string; name: string; base: string; remote: string };
 export type Settings = {
   ai: "claude" | "codex";
+  /** How to pay for the AI in use. The other AI has its own way. */
   aiAuth: "plan" | "key";
-  schedule: "hourly" | "daily" | "manual";
+  otherAuth: "plan" | "key";
+  schedule: "often" | "hourly" | "daily" | "manual";
   dailyAt: string;
   autoSwitch: boolean;
   jira: { url: string; email: string };
@@ -142,7 +144,10 @@ export type Settings = {
   repos: Repo[];
   review: ReviewOptions;
   autoReview: AutoReview;
+  hidden: Hideable[];
 };
+/** What the user can switch off in Settings: screens, tabs of a ticket, and the usage bar. */
+export type Hideable = "catchup" | "tickets" | "reviews" | "tasks" | "trees" | "work" | "changes" | "files" | "output" | "evals" | "bar";
 export type AutoReview = {
   on: boolean;
   after: "wait" | "comment" | "decide";
@@ -221,8 +226,8 @@ export const service = <T = unknown>(method: string, params: Record<string, unkn
 
 export const api = {
   boot: () => invoke<Boot>("boot"),
-  setPreferences: (s: Settings) =>
-    invoke("set_preferences", { ai: s.ai, aiAuth: s.aiAuth, schedule: s.schedule, dailyAt: s.dailyAt, autoSwitch: s.autoSwitch }),
+  setPreferences: ({ ai, aiAuth, otherAuth, schedule, dailyAt, autoSwitch, hidden }: Settings) =>
+    invoke("set_preferences", { preferences: { ai, aiAuth, otherAuth, schedule, dailyAt, autoSwitch, hidden } }),
   setReview: (review: ReviewOptions) => invoke("set_review", { review }),
   setAutoReview: (autoReview: AutoReview) => invoke("set_auto_review", { autoReview }),
   connect: (name: ServiceName, secret: string, url = "", email = "") => invoke<string>("connect", { service: name, secret, url, email }),
