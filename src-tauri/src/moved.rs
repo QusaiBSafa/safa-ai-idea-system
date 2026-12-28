@@ -29,11 +29,7 @@ pub fn bring_over(dir: &Path) -> Result<(), String> {
     };
     copy().map_err(|e| {
         let _ = fs::remove_dir_all(&part);
-        format!(
-            "Snow could not bring over your data from Safa: {e}. It is still in {}. To try again, quit Snow, delete {} and open Snow.",
-            old.display(),
-            dir.display()
-        )
+        format!("Snow could not bring over your data from Safa: {e}. It is still in {}. To try again, quit Snow, delete {} and open Snow.", old.display(), dir.display())
     })
 }
 

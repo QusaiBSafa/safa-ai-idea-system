@@ -265,18 +265,7 @@ pub fn create(root: &Path, ticket: &str, name: &str, path: &str, prompt: &str, a
     let dir = folder(root, ticket, &id)?;
     fs::create_dir_all(dir.join("output")).map_err(|e| format!("Snow could not make a folder for this session: {e}"))?;
     let (point, before) = crate::files::snapshot(Path::new(path));
-    let meta = Meta {
-        id: id.clone(),
-        ticket: ticket.into(),
-        name: name.into(),
-        path: path.into(),
-        prompt: prompt.trim().into(),
-        ai: ai.into(),
-        point,
-        before,
-        started_at: now(),
-        ..Default::default()
-    };
+    let meta = Meta { id: id.clone(), ticket: ticket.into(), name: name.into(), path: path.into(), prompt: prompt.trim().into(), ai: ai.into(), point, before, started_at: now(), ..Default::default() };
     write_meta(&dir, &meta)?;
     Ok((id, dir))
 }
@@ -509,11 +498,7 @@ mod tests {
 
         let r = report(&root, "PAY-1", &id).unwrap();
         assert!(r.running && r.result.is_none() && r.progress.len() == 2 && r.progress[0].done && !r.progress[1].done);
-        fs::write(
-            out.join("result.json"),
-            r#"{"happened":true,"summary":"Off by a cent","screenshots":[{"file":"refund-page.png","title":"Refund page","caption":"$9.99"}]}"#,
-        )
-        .unwrap();
+        fs::write(out.join("result.json"), r#"{"happened":true,"summary":"Off by a cent","screenshots":[{"file":"refund-page.png","title":"Refund page","caption":"$9.99"}]}"#).unwrap();
         let r = report(&root, "PAY-1", &id).unwrap().result.unwrap();
         assert_eq!((r.happened, r.summary.as_str(), r.screenshots), (true, "Off by a cent", 1));
 

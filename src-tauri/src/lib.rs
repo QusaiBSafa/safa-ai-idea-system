@@ -138,34 +138,9 @@ fn boot(snow: State<Snow>) -> Result<Boot, String> {
 
 /// Requests that the window may send to the service as they are.
 const ALLOWED: [&str; 28] = [
-    "state",
-    "sync",
-    "tickets.refresh",
-    "reproduce.prompt",
-    "skills.suggest",
-    "review.start",
-    "review.ask",
-    "review.post",
-    "review.verdict",
-    "review.clear",
-    "item.done",
-    "item.snooze",
-    "item.reply",
-    "item.draft",
-    "ticket.get",
-    "ticket.comment",
-    "ticket.move",
-    "workflow.suggest",
-    "pr.create",
-    "task.save",
-    "task.delete",
-    "task.done",
-    "task.snooze",
-    "task.run",
-    "task.pause",
-    "task.answer",
-    "task.read",
-    "usage.get",
+    "state", "sync", "tickets.refresh", "reproduce.prompt", "skills.suggest", "review.start", "review.ask", "review.post", "review.verdict",
+    "review.clear", "item.done", "item.snooze", "item.reply", "item.draft", "ticket.get", "ticket.comment", "ticket.move", "workflow.suggest",
+    "pr.create", "task.save", "task.delete", "task.done", "task.snooze", "task.run", "task.pause", "task.answer", "task.read", "usage.get",
 ];
 
 #[tauri::command(async)]

@@ -121,16 +121,7 @@ pub fn step(ai: &str, tools: &BTreeMap<String, String>, prompt: &str, run: &Run)
         vec!["--sandbox".into(), "workspace-write".into(), "--add-dir".into(), output, prompt]
     } else {
         let mut args = vec![prompt, "--disallowedTools".into(), "Bash(git push),Bash(git push *)".into()];
-        args.extend([
-            "--settings".into(),
-            run.settings.to_string_lossy().into_owned(),
-            "--session-id".into(),
-            run.id.into(),
-            "--add-dir".into(),
-            output,
-            "--allowedTools".into(),
-            edit_rule(run.output),
-        ]);
+        args.extend(["--settings".into(), run.settings.to_string_lossy().into_owned(), "--session-id".into(), run.id.into(), "--add-dir".into(), output, "--allowedTools".into(), edit_rule(run.output)]);
         if run.chrome {
             args.push("--chrome".into());
         }

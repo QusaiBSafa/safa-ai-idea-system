@@ -44,8 +44,7 @@ fn target(worktree: &Path, claude: &Path, file: &str) -> Result<PathBuf, String>
         there = there.parent().ok_or(REFUSED)?;
     }
     let real = there.canonicalize().map_err(|_| REFUSED.to_string())?;
-    let expected =
-        root.canonicalize().map_err(|_| REFUSED.to_string())?.join(there.strip_prefix(root.canonicalize().map_err(|e| e.to_string())?).map_err(|_| REFUSED)?);
+    let expected = root.canonicalize().map_err(|_| REFUSED.to_string())?.join(there.strip_prefix(root.canonicalize().map_err(|e| e.to_string())?).map_err(|_| REFUSED)?);
     if real != expected {
         return Err(format!("{file} is a link to another file, so Snow does not change it."));
     }
@@ -56,9 +55,7 @@ fn target(worktree: &Path, claude: &Path, file: &str) -> Result<PathBuf, String>
 fn covers(pattern: &str, text: &str) -> bool {
     match pattern.split_once('*') {
         None => pattern == text,
-        Some((start, rest)) => {
-            text.strip_prefix(start).is_some_and(|tail| (0..=tail.len()).filter(|i| tail.is_char_boundary(*i)).any(|i| covers(rest, &tail[i..])))
-        }
+        Some((start, rest)) => text.strip_prefix(start).is_some_and(|tail| (0..=tail.len()).filter(|i| tail.is_char_boundary(*i)).any(|i| covers(rest, &tail[i..]))),
     }
 }
 
@@ -71,19 +68,13 @@ fn too_broad(rule: &str) -> bool {
     let pattern = pattern.strip_suffix(')').unwrap_or(pattern).trim().replace(":*", " *");
     pattern.trim_matches(['*', ' ', ':']).is_empty()
         || pattern.contains("git push")
-        || ["git push", "git push origin main"]
-            .iter()
-            .any(|c| covers(&pattern, c) || pattern.strip_suffix(" *").is_some_and(|p| c.starts_with(&format!("{p} ")) || *c == p))
+        || ["git push", "git push origin main"].iter().any(|c| covers(&pattern, c) || pattern.strip_suffix(" *").is_some_and(|p| c.starts_with(&format!("{p} ")) || *c == p))
 }
 
 /// Settings may gain narrow allow rules, and nothing else may change.
 fn check_settings(before: &str, after: &str) -> Result<(), String> {
     let parse = |text: &str| -> Result<(Value, Vec<String>), String> {
-        let mut value: Value = if text.trim().is_empty() {
-            serde_json::json!({})
-        } else {
-            serde_json::from_str(text).map_err(|_| "The settings file would not be valid JSON.".to_string())?
-        };
+        let mut value: Value = if text.trim().is_empty() { serde_json::json!({}) } else { serde_json::from_str(text).map_err(|_| "The settings file would not be valid JSON.".to_string())? };
         let object = value.as_object_mut().ok_or("The settings file must hold a JSON object.")?;
         let mut allow = vec![];
         if let Some(permissions) = object.get_mut("permissions") {
@@ -177,22 +168,10 @@ mod tests {
         fs::create_dir(&tree).unwrap();
         let saved = Saved::default();
 
-        for good in
-            ["CLAUDE.md", ".claude/CLAUDE.md", ".claude/skills/a/SKILL.md", ".claude/commands/b.md", "~/.claude/CLAUDE.md", "~/.claude/skills/a/SKILL.md"]
-        {
+        for good in ["CLAUDE.md", ".claude/CLAUDE.md", ".claude/skills/a/SKILL.md", ".claude/commands/b.md", "~/.claude/CLAUDE.md", "~/.claude/skills/a/SKILL.md"] {
             saved.save(&tree, &claude, good, "", "Use make test.").unwrap_or_else(|e| panic!("{good}: {e}"));
         }
-        for bad in [
-            "src/main.rs",
-            "README.md",
-            ".claude/hooks.sh",
-            ".claude/skills/a/run.sh",
-            "../CLAUDE.md",
-            ".claude/skills/../../x.md",
-            "~/.claude/settings.json",
-            "~/notes.md",
-            "/etc/CLAUDE.md",
-        ] {
+        for bad in ["src/main.rs", "README.md", ".claude/hooks.sh", ".claude/skills/a/run.sh", "../CLAUDE.md", ".claude/skills/../../x.md", "~/.claude/settings.json", "~/notes.md", "/etc/CLAUDE.md"] {
             assert!(saved.save(&tree, &claude, bad, "", "x").is_err(), "{bad}");
         }
 

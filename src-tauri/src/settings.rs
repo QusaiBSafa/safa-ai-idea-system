@@ -98,14 +98,7 @@ pub struct Rule {
 
 impl Default for AutoReview {
     fn default() -> Self {
-        let rules = [
-            ("Bugs and broken cases", true),
-            ("Security", true),
-            ("Missing tests", true),
-            ("Money and rounding", true),
-            ("Speed", false),
-            ("Clear names", false),
-        ];
+        let rules = [("Bugs and broken cases", true), ("Security", true), ("Missing tests", true), ("Money and rounding", true), ("Speed", false), ("Clear names", false)];
         Self {
             on: false,
             after: "wait".into(),

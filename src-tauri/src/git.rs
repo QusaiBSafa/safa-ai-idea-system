@@ -174,7 +174,12 @@ pub fn status(dir: &Path, base: &str) -> Result<Status, String> {
     let branch = git(dir, &["branch", "--show-current"])?;
     let (point, pushed) = pushed_point(dir, &branch, base);
     let ahead = git(dir, &["rev-list", "--count", &format!("{point}..HEAD")])?.parse().unwrap_or(0);
-    Ok(Status { ahead, pushed, changed: git(dir, &["status", "--porcelain"])?.lines().count() as u32, branch })
+    Ok(Status {
+        ahead,
+        pushed,
+        changed: git(dir, &["status", "--porcelain"])?.lines().count() as u32,
+        branch,
+    })
 }
 
 pub const MAX_DIFF: usize = 400_000;
