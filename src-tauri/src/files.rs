@@ -133,6 +133,47 @@ pub fn changed_files(dir: &Path, base: &str, against: &str) -> Result<Vec<Change
     Ok(list)
 }
 
+/// A file that git does not know yet, as a patch.
+fn new_file(dir: &Path, file: &str) -> String {
+    if dir.join(file).symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+        return "This is a new link.".into();
+    }
+    let text = match text_of(dir, file) {
+        Ok(text) => text,
+        Err(why) => return why,
+    };
+    let mut patch = format!("@@ -0,0 +1,{} @@\n", text.lines().count());
+    for line in text.lines() {
+        patch.push('+');
+        patch.push_str(line);
+        patch.push('\n');
+    }
+    patch
+}
+
+/// The files as they are now: a commit that holds changes not committed yet
+/// (made without touching the worktree), and the files that git does not know.
+pub fn snapshot(dir: &Path) -> (String, Vec<String>) {
+    let held = git(dir, &["stash", "create"]).ok().filter(|c| !c.is_empty());
+    let point = held.or_else(|| git(dir, &["rev-parse", "HEAD"]).ok()).unwrap_or_default();
+    (point, untracked(dir).unwrap_or_default())
+}
+
+/// Everything that changed after a snapshot, as a patch, and whether it was cut.
+pub fn since(dir: &Path, point: &str, before: &[String]) -> Result<(String, bool), String> {
+    let mut patch = git_raw(dir, &["diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", point, "--"])?;
+    for file in untracked(dir)? {
+        if patch.len() > MAX_DIFF {
+            break;
+        }
+        if !before.contains(&file) {
+            patch.push_str(&format!("\nNew file {file}\n{}", new_file(dir, &file)));
+        }
+    }
+    let long = patch.len() > MAX_DIFF;
+    Ok((cut(patch, MAX_DIFF), long))
+}
+
 /// One file's changes, as a patch.
 pub fn file_diff(dir: &Path, base: &str, file: &str, against: &str) -> Result<String, String> {
     inside(dir, file).or_else(|e| {
@@ -144,20 +185,7 @@ pub fn file_diff(dir: &Path, base: &str, file: &str, against: &str) -> Result<St
         }
     })?;
     if untracked(dir)?.iter().any(|p| p == file) {
-        if dir.join(file).symlink_metadata().is_ok_and(|m| m.is_symlink()) {
-            return Ok("This is a new link.".into());
-        }
-        let text = match text_of(dir, file) {
-            Ok(text) => text,
-            Err(why) => return Ok(why),
-        };
-        let mut patch = format!("@@ -0,0 +1,{} @@\n", text.lines().count());
-        for line in text.lines() {
-            patch.push('+');
-            patch.push_str(line);
-            patch.push('\n');
-        }
-        return Ok(cut(patch, MAX_DIFF));
+        return Ok(cut(new_file(dir, file), MAX_DIFF));
     }
     let point = point(dir, base, against);
     // The old name of a renamed file is needed for git to see the rename.
@@ -265,6 +293,22 @@ mod tests {
         let found = find_symbols(&dir, "warn").unwrap();
         assert_eq!((found[0].path.as_str(), found[0].line), ("keys.go", 4));
         assert!(find_symbols(&dir, "nothing").unwrap().is_empty() && find_symbols(&dir, ".*").unwrap().is_empty());
+    }
+
+    #[test]
+    fn tells_what_changed_after_a_snapshot() {
+        let (_tmp, dir) = setup();
+        fs::write(dir.join("keys.go"), "package keys\n\nfunc Early() {}\n").unwrap();
+        fs::write(dir.join("notes.txt"), "mine\n").unwrap();
+        let (point, before) = snapshot(&dir);
+        assert_eq!(before, ["notes.txt"]);
+        assert!(since(&dir, &point, &before).unwrap().0.is_empty());
+        assert_eq!(git(&dir, &["stash", "list"]).unwrap(), "", "the user's stashes stay as they are");
+        fs::write(dir.join("keys.go"), "package keys\n\nfunc Early() {}\nfunc Late() {}\n").unwrap();
+        fs::write(dir.join("new.txt"), "fresh\n").unwrap();
+        git(&dir, &["commit", "-q", "-am", "Late"]).unwrap();
+        let (patch, long) = since(&dir, &point, &before).unwrap();
+        assert!(patch.contains("+func Late()") && !patch.contains("+func Early()") && patch.contains("+fresh") && !patch.contains("mine") && !long, "{patch}");
     }
 
     #[test]

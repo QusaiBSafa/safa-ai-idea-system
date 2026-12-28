@@ -31,8 +31,11 @@ sh("git", ["push", "-q", "-u", "origin", "main"], repo);
 
 writeFileSync(join(home, "hook.cjs"), `const { hooks } = JSON.parse(require("fs").readFileSync(process.argv[2]));
 const { command, args } = hooks.PostToolUseFailure[0].hooks[0];
-const event = { hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: { command: "npm test" }, error: "Exit code 1\\nnpm: no test script" };
-require("child_process").execFileSync(command, args, { input: JSON.stringify(event) });
+const events = [
+  { hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: { command: "npm test" }, error: "Exit code 1\\nnpm: no test script" },
+  { hook_event_name: "Stop", last_assistant_message: "I added the constant." },
+];
+for (const event of events) require("child_process").execFileSync(command, args, { input: JSON.stringify(event) });
 `);
 
 // A stand-in for Claude Code. It answers drafts, and makes one commit in a step.
@@ -45,6 +48,9 @@ if [ "$1" = "-p" ]; then
     *"Suggest a workflow"*) echo '[{"name":"Plan the expiry warning","prompt":"Read keys.go for PAY-493."},{"name":"Send the email","prompt":"Write PAY-493."}]' ;;
     *"to reproduce the issue"*) echo 'Reproduce PAY-493 (Warn before an API key expires). Do not change any code.' ;;
     *'"findings"'*) echo '{"summary":"Keeps the currency rates for an hour.","decision":"comment","findings":[{"severity":"serious","path":"keys.go","line":2,"comment":"The map is never emptied."}]}' ;;
+    *"Evaluate a finished session"*)
+      echo "$asked" > ${join(home, "evaluated.txt")}
+      echo '{"summary":"Added the constant for the warning, but no email is sent yet.","asked":{"result":"partly","reason":"Only the constant was added.","evidence":"keys.go:3"},"tests":{"result":"none"},"scope":{"result":"pass","reason":"Only keys.go changed.","evidence":"keys.go"},"rules":{"result":"none","reason":"There is no CLAUDE.md.","evidence":""}}' ;;
     *"suggest one small change"*) echo '{"why":"This repository has no npm tests.","file":"CLAUDE.md","old":"","new":"Run go test, not npm test.","note":"Claude reads this before it tests."}' ;;
     *) echo "I suggest 72 hours, with longer gaps after the first few tries." ;;
   esac
@@ -239,12 +245,18 @@ try {
   await press("Plan for the expiry warning");
   await see("Email the owner 14 days before.");
   await shot("13-document");
-  // The errors of the sessions, and a fix for future runs.
-  await press("Errors");
-  await see("npm: no test script");
-  await press("Fix for future runs");
+  // The first session has ended, so it was evaluated without a button.
+  await press("Evals");
+  await press("Plan the expiry warning", "section[aria-label='Claude sessions']");
+  await see("Added the constant for the warning", 30);
+  await see("The last test run ended with an error.");
+  const evaluated = readFileSync(join(home, "evaluated.txt"), "utf8");
+  for (const text of ["Read keys.go for PAY-493.", "+const WarnDays = 14", "Email the owner **14 days** before.", "I added the constant."]) assert.ok(evaluated.includes(text), `the evaluation is given: ${text}`);
+  await shot("14-evals");
+  // The errors of a session, and a fix for future runs.
+  await press("Fix for future runs", "ul[aria-label='Errors']");
   await see("Suggested change to");
-  await shot("14-error");
+  await shot("14-fix");
   await press("Save for future runs");
   await see("Saved in CLAUDE.md");
   assert.equal(readFileSync(join(tree, "CLAUDE.md"), "utf8"), "Run go test, not npm test.\n");

@@ -1,24 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, service, type Against, type Changed, type GitStatus, type Output as Made, type PullRequest, type Step, type Ticket, type TicketDetail, type Worktree, type Errors as Failures } from "./api";
+import { api, service, type Against, type Changed, type GitStatus, type Output as Made, type PullRequest, type Step, type Ticket, type TicketDetail, type Session, type Worktree } from "./api";
 import { Said } from "./CatchUp";
 import { Changes } from "./Changes";
 import { CloseDialog, ClosedNotice } from "./closing";
-import { Errors } from "./Errors";
+import { Evals } from "./Evals";
 import { Files, type Spot } from "./Files";
 import { Output } from "./Output";
 import { Reproduce } from "./Reproduce";
 import { Skills } from "./Skills";
-import { branchName, openTree, prFor, repoOf, standardSteps, withComments } from "./logic";
+import { branchName, failedChecks, openTree, prFor, repoOf, standardSteps, withComments } from "./logic";
 import { openTerminal } from "./terminals";
 import { Action, Choice, Dialog, Icon, Terminals, usePoll, useSafa } from "./ui";
 
-type Tab = "work" | "changes" | "files" | "output" | "errors";
+type Tab = "work" | "changes" | "files" | "output" | "evals";
 const tabs: [Tab, string][] = [
   ["work", "Work"],
   ["changes", "Changes"],
   ["files", "Files"],
   ["output", "Output"],
-  ["errors", "Errors"],
+  ["evals", "Evals"],
 ];
 
 export function TicketScreen({ id }: { id: string }) {
@@ -48,9 +48,10 @@ export function TicketScreen({ id }: { id: string }) {
   const [made, setMade] = useState<Made[]>([]);
   usePoll(() => api.listOutputs(id).then(setMade, () => setMade([])), 5, [id]);
   const [shown, setShown] = useState("");
-  const [failures, setFailures] = useState<Failures>({ sessions: [], problems: [] });
-  usePoll(() => api.sessionErrors(id).then(setFailures, () => {}), 3, [id]);
-  const unfixed = failures.problems.filter((p) => !work[id]?.fixed?.[p.key]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const loadSessions = () => api.listSessions(id).then(setSessions, () => {});
+  usePoll(loadSessions, 3, [id]);
+  const failed = failedChecks(sessions, work[id]?.fixed);
 
   if (!ticket)
     return (
@@ -101,7 +102,7 @@ export function TicketScreen({ id }: { id: string }) {
               {label}
               {name === "changes" && !!changed?.length && <span className="count">{changed.length}</span>}
               {name === "output" && !!made.length && <span className="count">{made.length}</span>}
-              {name === "errors" && !!unfixed.length && <span className="count bad">{unfixed.length}</span>}
+              {name === "evals" && failed > 0 && <span className="count bad">{failed}</span>}
             </button>
           ))}
         </div>
@@ -128,16 +129,16 @@ export function TicketScreen({ id }: { id: string }) {
             />
           )}
           <Terminals path={place} />
-          {here && unfixed.length > 0 && (
+          {here && failed > 0 && (
             <div className="errbar">
               <div>
                 <b>
-                  {unfixed.length} {unfixed.length === 1 ? "error" : "errors"} in Claude sessions of this ticket
+                  {failed} failed {failed === 1 ? "check" : "checks"} in Claude sessions of this ticket
                 </b>
-                <p>Fix what caused them, so the next run goes better.</p>
+                <p>See why, and fix the cause so the next run goes better.</p>
               </div>
-              <button type="button" className="btn small" onClick={() => setTab("errors")}>
-                See errors
+              <button type="button" className="btn small" onClick={() => setTab("evals")}>
+                See evals
               </button>
             </div>
           )}
@@ -170,7 +171,7 @@ export function TicketScreen({ id }: { id: string }) {
           }}
         />
       )}
-      {here && tab === "errors" && <Errors key={here.path} ticket={id} tree={here} all={failures} />}
+      {here && tab === "evals" && <Evals key={here.path} ticket={id} tree={here} sessions={sessions} reload={loadSessions} />}
       {here && tab === "output" && <Output ticket={id} items={made} first={shown} />}
       {here && tab === "files" && <Files key={here.path} tree={here} changed={changed ?? []} spot={spot} setSpot={setSpot} />}
     </>

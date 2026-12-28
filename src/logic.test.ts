@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import type { Item, PullRequest, Ticket, Worktree } from "./api";
-import { ago, branchName, changeLines, checkText, headline, inOrder, namesTicket, nextFor, openTree, prFor, prLabel, reviewText, settingsSummary, skillPrompt, toReview, standardSteps, tellText, withComments, worktreeFor, autoSentence } from "./logic";
+import type { Check, Item, PullRequest, Session, Ticket, Worktree } from "./api";
+import { ago, branchName, changeLines, checkText, evalChip, failedChecks, headline, inOrder, namesTicket, nextFor, openTree, prFor, prLabel, reviewText, settingsSummary, skillPrompt, toReview, standardSteps, tellText, withComments, worktreeFor, autoSentence } from "./logic";
 
 const ticket: Ticket = { key: "PAY-48", title: "Warn: an API key expires soon, für alle!", status: "To do", category: "new", url: "", updated: "" };
 const pr: PullRequest = {
@@ -90,6 +90,20 @@ test("the first text for a skill names the ticket", () => {
 test("a suggested change is shown line by line", () => {
   expect(changeLines("a\nb\nc", "a\nB\nc")).toEqual([[" ", "a"], ["-", "b"], ["+", "B"], [" ", "c"]]);
   expect(changeLines("", "new\n")).toEqual([["+", "new"]]);
+});
+
+test("a session's evaluation in a few words", () => {
+  const session = (results: Check["result"][], more: Partial<Session> = {}): Session => ({
+    id: "s", name: "Test it", startedAt: 0, running: false, asking: false, stale: false, ready: true, problems: [], ...more,
+    eval: { status: "ready", at: 0, summary: "", error: "", checks: results.map((result, i) => ({ id: `c${i}`, result, reason: "", evidence: "" })) },
+  });
+  expect(evalChip(session(["pass", "none"]))[0]).toBe("Passed");
+  expect(evalChip(session(["pass", "partly"]))[0]).toBe("Needs a look");
+  expect(evalChip(session(["fail", "partly"]))).toEqual(["1 check failed", "bad"]);
+  expect(evalChip({ ...session([]), eval: null, running: true })[0]).toBe("Running");
+  expect(evalChip({ ...session([]), eval: null })[0]).toBe("Not evaluated");
+  const both = [session(["fail", "pass", "fail"]), session(["partly"])];
+  expect([failedChecks(both), failedChecks(both, { "s c0": "CLAUDE.md" })]).toEqual([2, 1]);
 });
 
 test("what is typed into a session cannot press keys", () => {
