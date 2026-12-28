@@ -31,7 +31,7 @@ npm run app      # run it while you change it
 npm run bundle   # make an installer
 ```
 
-Each push also makes installers. Open the latest run of the [Build workflow](https://github.com/QusaiBSafa/safa-ai-idea-system/actions/workflows/build.yml) and download the one for your system. They are not signed, so Windows and macOS warn you before they open. Each build has a higher version than the one before (0.2.57, then 0.2.58), so installing it upgrades Snow and keeps your settings. Quit Snow first. For a release, raise the middle number (to 0.3.0) before you tag it, or it counts as older than the builds you already have.
+Each push also makes installers. Open the latest run of the [Build workflow](https://github.com/QusaiBSafa/snow-ai-idea-system/actions/workflows/build.yml) and download the one for your system. They are not signed, so Windows and macOS warn you before they open. Each build has a higher version than the one before (0.2.57, then 0.2.58), so installing it upgrades Snow and keeps your settings. Quit Snow first. For a release, raise the middle number (to 0.3.0) before you tag it, or it counts as older than the builds you already have.
 
 ### If you used Safa
 

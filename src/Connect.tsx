@@ -5,7 +5,7 @@ import { scheduleOptions } from "./CatchUp";
 import { closeTerminal, openTerminal, useSessions } from "./terminals";
 import { Action, Choice, Dialog, Terminals, useSnow } from "./ui";
 
-const HELP = "https://github.com/QusaiBSafa/safa-ai-idea-system/blob/main/docs/connect.md";
+const HELP = "https://github.com/QusaiBSafa/snow-ai-idea-system/blob/main/docs/connect.md";
 
 export function Connect() {
   const { settings, saveSettings, connected, tools, run, reload, go } = useSnow();
