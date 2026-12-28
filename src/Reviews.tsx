@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, service, type PullRequest, type Review, type ReviewOptions } from "./api";
 import { ago, checkText, prKey, reviewChip, reviewText, settingsSummary, toReview, verdictText } from "./logic";
+import { CheckErrors } from "./CatchUp";
 import { Action, Choice, Icon, useSafa } from "./ui";
 
 const hostName = (p: PullRequest) => (p.host === "github" ? "GitHub" : "Bitbucket");
@@ -29,6 +30,7 @@ export function Reviews() {
           </Action>
         </div>
       </header>
+      <CheckErrors />
       <div className="split reviews">
         <section className="items" aria-label="Pull requests">
           {list.length > 0 && <h2>Waiting for you</h2>}
@@ -49,7 +51,7 @@ export function Reviews() {
               )}
             </button>
           ))}
-          {!list.length && <p className="none">Pull requests that ask for your review are listed here after a check.</p>}
+          {!list.length && <p className="none">Pull requests that ask for your review are listed here after a check. On GitHub, Safa looks only in the repositories that you added in Connections.</p>}
         </section>
         {current ? <One key={prKey(current)} pr={current} review={state.reviews[prKey(current)]} /> : <section className="detail empty" />}
       </div>

@@ -5,7 +5,7 @@ import { ago, branchName, changeLines, checkText, headline, inOrder, namesTicket
 const ticket: Ticket = { key: "PAY-48", title: "Warn: an API key expires soon, für alle!", status: "To do", category: "new", url: "", updated: "" };
 const pr: PullRequest = {
   host: "bitbucket", repo: "a/b", number: 7, title: "", url: "", branch: "", state: "open", build: "passed", approvals: 0, reviewers: 2,
-  waitingFor: [], conflicts: "no", comments: [], tickets: ["PAY-48"], mine: true, base: "main", author: "Lena", updated: "", reviewWanted: false, draft: false, added: 1, removed: 0, files: 1,
+  waitingFor: [], conflicts: "no", comments: [], tickets: ["PAY-48"], mine: true, base: "main", author: "Lena", updated: "", reviewWanted: false, indirect: false, draft: false, added: 1, removed: 0, files: 1,
 };
 const tree: Worktree = { repo: "/r", path: "/w", branch: "feature/PAY-48-x", main: false };
 const comment = { id: "1", path: "a.go", by: "Omar", at: "", text: "Add a\nlimit", mine: false };

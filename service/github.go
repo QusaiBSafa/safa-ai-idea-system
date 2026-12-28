@@ -89,6 +89,43 @@ func (g *github) pulls(ctx context.Context, repo string) ([]PullRequest, error) 
 	return out, nil
 }
 
+// asked adds what the list of requested reviewers leaves out: requests to a
+// team of yours, and pull requests that you only commented on. GitHub removes
+// you from the reviewers as soon as you comment.
+func (g *github) asked(ctx context.Context, repo string, prs []PullRequest) error {
+	find := func(what string) (map[int]bool, error) {
+		var r struct {
+			Items []struct {
+				Number int `json:"number"`
+			} `json:"items"`
+		}
+		q := url.Values{"q": {"repo:" + repo + " is:pr is:open " + what + ":" + g.me}, "per_page": {"100"}}
+		if err := g.api.get(ctx, "/search/issues", q, &r); err != nil {
+			return nil, err
+		}
+		out := map[int]bool{}
+		for _, i := range r.Items {
+			out[i.Number] = true
+		}
+		return out, nil
+	}
+	team, err := find("review-requested")
+	if err != nil {
+		return err
+	}
+	reviewed, err := find("reviewed-by")
+	if err != nil {
+		return err
+	}
+	for i := range prs {
+		p := &prs[i]
+		if p.State == "open" && !p.Mine && !p.ReviewWanted && (team[p.Number] || reviewed[p.Number]) {
+			p.ReviewWanted, p.Indirect = true, true // details drops it if you answered
+		}
+	}
+	return nil
+}
+
 func (g *github) convert(repo string, p ghPull) PullRequest {
 	pr := PullRequest{
 		Host: "github", Repo: repo, Number: p.Number, Title: p.Title, URL: p.HTMLURL, Branch: p.Head.Ref, Base: p.Base.Ref,
@@ -168,6 +205,10 @@ func (g *github) details(ctx context.Context, pr *PullRequest) error {
 		if r.Body != "" {
 			pr.Comments = append(pr.Comments, PRComment{ID: "r" + itoa(r.ID), thread: "general", Message: Message{By: r.User.Login, At: r.Submitted, Text: r.Body, Mine: r.User.Login == g.me}})
 		}
+	}
+	// Approving or requesting changes answers it, unless you are asked again.
+	if pr.Indirect && (latest[g.me] == "APPROVED" || latest[g.me] == "CHANGES_REQUESTED") {
+		pr.ReviewWanted, pr.Indirect = false, false
 	}
 	pr.Approvals, pr.Reviewers = 0, len(p.Reviewers)
 	for who, s := range latest {

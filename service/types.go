@@ -120,12 +120,15 @@ type PullRequest struct {
 	Tickets    []string    `json:"tickets"`
 	Updated    time.Time   `json:"updated"`
 
-	ReviewWanted bool   `json:"reviewWanted"`
-	Draft        bool   `json:"draft"`
-	Head         string `json:"head"` // the latest commit
-	Added        int    `json:"added"`
-	Removed      int    `json:"removed"`
-	Files        int    `json:"files"`
+	ReviewWanted bool `json:"reviewWanted"`
+	// Indirect: it waits for you, but nobody has just asked you by name. A team
+	// was asked, or you only commented. Auto review leaves these alone.
+	Indirect bool   `json:"indirect"`
+	Draft    bool   `json:"draft"`
+	Head     string `json:"head"` // the latest commit
+	Added    int    `json:"added"`
+	Removed  int    `json:"removed"`
+	Files    int    `json:"files"`
 }
 
 type PRComment struct {

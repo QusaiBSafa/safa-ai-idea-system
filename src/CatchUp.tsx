@@ -19,12 +19,11 @@ const groups: [Item["group"], string][] = [
 const names = { slack: "Slack", jira: "Jira", bitbucket: "Bitbucket", github: "GitHub" };
 
 export function CatchUp() {
-  const { state, settings, saveSettings, run, go } = useSafa();
+  const { state, settings, saveSettings, run } = useSafa();
   const [picked, setPicked] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const ordered = groups.flatMap(([g]) => state.items.filter((i) => i.group === g));
   const item = ordered.find((i) => i.id === picked) ?? ordered[0];
-  const errors = Object.entries(state.errors);
   return (
     <>
       <header className="top">
@@ -38,18 +37,7 @@ export function CatchUp() {
           Check now
         </button>
       </header>
-      {errors.length > 0 && (
-        <div className="errors" role="status">
-          {errors.map(([name, text]) => (
-            <p key={name}>
-              <b>{names[name as keyof typeof names]} could not be checked.</b> {text}
-            </p>
-          ))}
-          <button type="button" className="btn small" onClick={() => go({ name: "connect" })}>
-            Open Connections
-          </button>
-        </div>
-      )}
+      <CheckErrors />
       <div className="split">
         <div className="items">
           {groups.map(([g, title]) => {
@@ -156,3 +144,22 @@ export const Said = ({ by, at, text }: { by: string; at: string; text: string })
     <p>{text}</p>
   </div>
 );
+
+/** Says which services the last check could not read, and why. */
+export function CheckErrors() {
+  const { state, go } = useSafa();
+  const errors = Object.entries(state.errors);
+  if (!errors.length) return null;
+  return (
+    <div className="errors" role="status">
+      {errors.map(([name, text]) => (
+        <p key={name}>
+          <b>{names[name as keyof typeof names]} could not be checked.</b> {text}
+        </p>
+      ))}
+      <button type="button" className="btn small" onClick={() => go({ name: "connect" })}>
+        Open Connections
+      </button>
+    </div>
+  );
+}
