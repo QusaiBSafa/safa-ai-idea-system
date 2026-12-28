@@ -29,20 +29,54 @@ sh("git", ["add", "."], repo);
 sh("git", ["commit", "-q", "-m", "First"], repo);
 sh("git", ["push", "-q", "-u", "origin", "main"], repo);
 
-writeFileSync(join(home, "hook.cjs"), `const { hooks } = JSON.parse(require("fs").readFileSync(process.argv[2]));
+writeFileSync(join(home, "hook.cjs"), `const { hooks, statusLine } = JSON.parse(require("fs").readFileSync(process.argv[2]));
 const { command, args } = hooks.PostToolUseFailure[0].hooks[0];
 const events = [
   { hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: { command: "npm test" }, error: "Exit code 1\\nnpm: no test script" },
   { hook_event_name: "Stop", last_assistant_message: "I added the constant." },
 ];
-for (const event of events) require("child_process").execFileSync(command, args, { input: JSON.stringify(event) });
+const { execFileSync } = require("child_process");
+const { mkdirSync, writeFileSync } = require("fs");
+const [, , , session, talk] = process.argv;
+if (!talk) for (const event of events) execFileSync(command, args, { input: JSON.stringify(event) });
+// Claude Code keeps a transcript, and tells its status line how full things are.
+const dir = process.env.HOME + "/.claude/projects/e2e";
+mkdirSync(dir, { recursive: true });
+const usage = talk ? { input_tokens: 7000, cache_read_input_tokens: 25000, output_tokens: 4000 } : { input_tokens: 29000, cache_read_input_tokens: 141000, output_tokens: 14000 };
+writeFileSync(dir + "/" + session + ".jsonl", JSON.stringify({ type: "assistant", timestamp: new Date().toISOString(), message: { id: "m-" + session, usage } }) + "\\n");
+const resets = (hours) => Math.floor(Date.now() / 1000) + hours * 3600;
+const status = {
+  cwd: process.cwd(), transcript_path: dir + "/" + session + ".jsonl", context_window: { used_percentage: talk ? 18 : 62 },
+  rate_limits: { five_hour: { used_percentage: 46, resets_at: resets(2) }, seven_day: { used_percentage: 63, resets_at: resets(72) } },
+};
+execFileSync("sh", ["-c", statusLine.command], { input: JSON.stringify(status) });
+`);
+
+// What it answers to a scheduled task, as Claude Code writes it with stream-json.
+writeFileSync(join(home, "task.cjs"), `const asked = require("fs").readFileSync(0, "utf8");
+const { execSync } = require("child_process");
+let result;
+if (asked.startsWith("My answer: Yes")) {
+  execSync("touch node22 && git add node22 && git commit -q -m 'Move to Node 22'");
+  try { execSync("git push origin HEAD:refs/heads/leak", { stdio: "ignore" }); } catch {}
+  result = { state: "done", headline: "Updated 8 packages", findings: [{ title: "Node 22", detail: "The tests pass." }] };
+} else if (asked.includes("Update old packages")) {
+  result = { state: "question", question: "Should I also move from Node 20 to Node 22?", why: "7 packages are updated and the tests pass. The last one works only with Node 22.", options: ["Yes, move to Node 22", "No, leave that package"] };
+} else {
+  result = { state: "done", headline: "2 new errors since yesterday", findings: [
+    { title: "Currency rate is empty", detail: "14 times, first at 2:12 AM. The bank did not answer, and rates/cache.go saved an empty rate." },
+    { title: "Webhook timed out for one merchant", detail: "3 times, always the same address." }] };
+}
+console.log(JSON.stringify({ type: "result", is_error: false, session_id: "0b0e7a3e-0000-4000-8000-000000000009", result: JSON.stringify(result), modelUsage: { m: { inputTokens: 9000, outputTokens: 3000, cacheReadInputTokens: 30000, cacheCreationInputTokens: 0 } } }));
 `);
 
 // A stand-in for Claude Code. It answers drafts, and makes one commit in a step.
 const bin = join(home, "bin");
 mkdirSync(bin);
 writeFileSync(join(bin, "claude"), `#!/bin/sh
+[ "$1" = "auth" ] && echo '{"loggedIn":true,"subscriptionType":"max"}' && exit 0
 if [ "$1" = "-p" ]; then
+  case "$*" in *--permission-mode*) exec node ${join(home, "task.cjs")} ;; esac
   asked=$(cat)
   case "$asked" in
     *"Suggest a workflow"*) echo '[{"name":"Plan the expiry warning","prompt":"Read keys.go for PAY-493."},{"name":"Send the email","prompt":"Write PAY-493."}]' ;;
@@ -61,13 +95,22 @@ echo "Working on: $1" | head -1
 prompt=$1
 out=
 settings=
+session=
+talk=
+case "$*" in *"one of my own tasks"*) talk=1 ;; esac
 while [ $# -gt 0 ]; do
   [ "$1" = "--add-dir" ] && out=$2
   [ "$1" = "--settings" ] && settings=$2
+  [ "$1" = "--session-id" ] && session=$2
   shift
 done
 # A command fails, and Claude Code would run the session's hook.
-node ${join(home, "hook.cjs")} "$settings"
+node ${join(home, "hook.cjs")} "$settings" "$session" $talk
+if [ -n "$talk" ]; then
+  printf '# Notes for sprint planning\\n\\nPAY-482 comes first.\\n' > "$out/notes.md"
+  echo "Here is a first draft."
+  exec sleep 600
+fi
 printf '# Plan for the expiry warning\\n\\n1. Email the owner **14 days** before.\\n' > "$out/plan.md"
 case "$prompt" in
   *result.json*)
@@ -317,15 +360,116 @@ try {
   await press("‹ Reviews");
   await see("Auto review is on");
 
+  // My tasks: a task that Claude does, one where it asks, and a talk in a terminal.
+  await press("My tasks");
+  await see("Keep the work that has no ticket here");
+  await shot("22-no-tasks");
+  await press("Add a task", ".welcome");
+  await type("Title", "Check for new errors in payments-api");
+  await press("In 1 hour");
+  await tick("Let Claude do it");
+  await see("Claude never pushes code or posts messages by itself.");
+  await shot("23-new-task");
+  await press("Add task");
+  await see("Next run: ");
+  await press("Run now");
+  await see("2 new errors since yesterday", 30);
+  await see("42k tokens");
+  await shot("24-result");
+  await press("Add a task");
+  await type("Title", "Update old packages");
+  await press("Tomorrow");
+  await tick("Let Claude do it");
+  await tick("Change files, in a new worktree");
+  await press("Add task");
+  await press("Run now");
+  await see("Should I also move from Node 20 to Node 22?", 30);
+  await shot("25-question");
+  await press("Yes, move to Node 22");
+  await see("Updated 8 packages", 30);
+  await see("Nothing was pushed.");
+  assert.match(sh("git", ["branch", "--list", "task/*"], repo), /task\/update-old-packages-/);
+  assert.equal(sh("git", ["branch"], join(home, "server/acme/payments-api.git")).includes("leak"), false, "a task may not push");
+  await press("Add a note");
+  await type("Title", "Prepare my notes for sprint planning");
+  await press("Add note");
+  await press("Open terminal");
+  await see("36k tokens in this session so far", 30);
+  await see("Memory 18% full");
+  await shot("26-talk");
+  await press("Task details");
+  await see("Notes for sprint planning");
+
+  // The account, and the tokens of a ticket.
+  await press("Claude, Max plan");
+  await see("Tokens used in Safa today");
+  await see("63% used");
+  await shot("27-account");
+  await press("Close", ".accounts");
+  await press("PAY-493");
+  await press("Run in a terminal");
+  await see("184k tokens in this session so far", 30);
+  await see("All 3 sessions of this ticket: 552k");
+  await shot("28-tokens");
+  await press("Collapse ticket details");
+  await press("Collapse workflow");
+  await press("Collapse token usage");
+  assert.equal(await js(`return document.querySelectorAll(".strip").length`), 2);
+  assert.ok(await js(`const [b, s] = document.querySelectorAll(".strip.at-right > *"); return b.getBoundingClientRect().bottom <= s.getBoundingClientRect().top`), "the name is below the button");
+  await shot("29-collapsed");
+  await press("Evals");
+  await see("552k tokens in 3 sessions of this ticket");
+  await see("Token usage");
+  await see("Errors in this session");
+  await shot("30-evals-tokens");
+
   // After a restart, everything is still there, and no token is in a file.
   await call("DELETE", session);
   await sleep(1000);
   await open();
   await see("Needs your reply");
   await press("PAY-493");
+  await until("the parts that stay collapsed", () => js(`return document.querySelectorAll(".strip").length === 2`));
+  await press("Expand workflow");
   await see("Pull request #330");
   const files = sh("sh", ["-c", `grep -rlE 'xoxp-e2e|e2e-jira|e2e-bitbucket' "$0" --include='*.json' || true`, home]);
   assert.equal(files, "", "tokens must stay in the keychain");
+  await call("DELETE", session);
+  await sleep(1000);
+
+  // A reminder that came while Safa was closed, and a limit that is reached.
+  const data = join(home, "data/io.github.qusaibsafa.safa");
+  const tasks = JSON.parse(readFileSync(join(data, "tasks.json"), "utf8"));
+  const at = (hours) => new Date(Date.now() + hours * 36e5).toISOString();
+  tasks[0].at = at(-0.1);
+  const add = (title, more) => tasks.push({ ...tasks[2], id: `e2e${tasks.length}`, title, kind: "task", runs: [], ...more });
+  add("Ask Omar which total finance uses", { at: at(-0.2), text: "The refund page rounds each line and the receipt rounds once. PAY-439 waits for it." });
+  add("Find feature flags that nobody uses", { at: at(72) });
+  add("Send Lena the page about API keys", { done: true });
+  writeFileSync(join(data, "tasks.json"), JSON.stringify(tasks));
+  const limits = [{ name: "5-hour limit", used: 100, resets: at(2) }, { name: "Weekly limit", used: 63, resets: at(72) }];
+  writeFileSync(join(data, "usage.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(data, "usage.json"), "utf8")), accounts: { claude: { ai: "claude", plan: "Max plan", at: at(0), limits }, codex: { ai: "codex", plan: "Plus plan", at: at(0), limits: [{ name: "5-hour limit", used: 38, resets: at(2) }, { name: "Weekly limit", used: 84, resets: at(48) }] } } }));
+  writeFileSync(join(bin, "codex"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  await open();
+  await see("Ask Omar which total finance uses", 30);
+  await see("Limit reached");
+  await shot("31-reminder");
+  await press("Open task", ".reminder");
+  await see("This reminder was for");
+  await see("1 scheduled task waits until then.");
+  await shot("32-tasks");
+  await press("Check for new errors", ".items");
+  await see("This waits until");
+  await shot("33-waits");
+  await press("Ask Omar", ".items");
+  await press("Done", ".task .box");
+  await see("Marked as done.");
+  await press("Use ChatGPT until then");
+  await see("ChatGPT, Plus plan");
+  await see("84% used");
+  await press("ChatGPT, Plus plan");
+  await see("Use this one");
+  await shot("34-chatgpt");
   await call("DELETE", session);
   console.log("The app works from catch-up to pull request.");
 } finally {

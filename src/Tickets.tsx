@@ -31,7 +31,7 @@ export function Tickets() {
   const rows = state.tickets.map((t) => {
     const pr = prFor(state.prs, t.key);
     const tree = openTree(trees, t.key, work[t.key]);
-    return { t, pr: prLabel(pr), tree, closed: work[t.key]?.closed, busy: sessions.some((s) => s.path === tree?.path && !s.closed), next: nextFor(t, state.items, pr, tree) };
+    return { t, pr: prLabel(pr), tree, closed: work[t.key]?.closed, busy: sessions.some((s) => s.place === tree?.path && !s.closed), next: nextFor(t, state.items, pr, tree) };
   });
   type Row = (typeof rows)[number];
   const filters: [string, (r: Row) => boolean][] = [

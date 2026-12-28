@@ -1,16 +1,31 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Boot, type State, type Work, type Worktree } from "./api";
+import { api, service, type Boot, type Settings, type State, type Usage, type Work, type Worktree } from "./api";
 import { CatchUp } from "./CatchUp";
 import { CloseDialog, ClosedToast, ClosedTrees } from "./closing";
 import { Connect } from "./Connect";
 import { needsYou, openTree, toReview } from "./logic";
 import { AutoReview } from "./AutoReview";
 import { Reviews } from "./Reviews";
+import { accountName, needsNow, tokens } from "./tasks";
+import { ReminderPopup, Tasks } from "./Tasks";
 import { listenForExits, useSessions } from "./terminals";
 import { TicketScreen } from "./TicketScreen";
 import { Tickets } from "./Tickets";
-import { Icon, SafaContext, useSafa, type Safa, type Screen } from "./ui";
+import { Icon, SafaContext, usePoll, useSafa, type Panel, type Safa, type Screen } from "./ui";
+import { UsageBar } from "./Usage";
+
+/** Small choices of the window, kept on this computer. */
+const kept = {
+  read<T>(name: string, other: T): T {
+    try {
+      return JSON.parse(localStorage.getItem(`safa.${name}`) ?? "null") ?? other;
+    } catch {
+      return other;
+    }
+  },
+  write: (name: string, value: unknown) => localStorage.setItem(`safa.${name}`, JSON.stringify(value)),
+};
 
 export function App() {
   const [boot, setBoot] = useState<Boot>();
@@ -20,6 +35,9 @@ export function App() {
   const [screen, go] = useState<Screen>({ name: "catchup" });
   const [problem, setProblem] = useState("");
   const [toast, setToast] = useState("");
+  const [said, say] = useState("");
+  const [usage, setUsage] = useState<Usage>();
+  const [shut, setShut] = useState<Record<Panel, boolean>>(() => ({ left: false, right: false, tokens: false, ...kept.read("shut", {}) }));
   // Slow work saves its result later, so it must add to what is saved by then.
   const latest = useRef(work);
   latest.current = work;
@@ -61,6 +79,34 @@ export function App() {
     return () => stops.forEach((s) => void s.then((stop) => stop()));
   }, [run, reloadTrees]);
 
+  const ready = !!boot;
+  usePoll(
+    () => {
+      if (ready) service<Usage>("usage.get").then((u) => setUsage((old) => (JSON.stringify(old) === JSON.stringify(u) ? old : u)), () => {});
+    },
+    5,
+    [ready, boot?.settings.ai],
+  );
+  useEffect(() => {
+    if (!said) return;
+    const timer = setTimeout(() => say(""), 6000);
+    return () => clearTimeout(timer);
+  }, [said]);
+  // Goes back to the first AI when its limit was reset, if the user asked for that.
+  const change = useRef<(s: Settings) => void>(() => {});
+  usePoll(
+    () => {
+      const back = kept.read<{ ai: Settings["ai"]; at: string } | null>("back", null);
+      if (!back || !boot || Date.now() < Date.parse(back.at)) return;
+      kept.write("back", null);
+      if (boot.settings.ai === back.ai) return;
+      change.current({ ...boot.settings, ai: back.ai });
+      say(`The limit was reset, so Safa uses ${accountName(back.ai)} again.`);
+    },
+    20,
+    [boot],
+  );
+
   const notice = problem && (
     <div className="problem" role="alert">
       <span>{problem}</span>
@@ -88,24 +134,53 @@ export function App() {
       void run(() => api.saveWork(key, next));
     },
     saveSettings: (settings) => {
+      if (settings.ai !== boot.settings.ai) kept.write("back", null); // the user chose again
       setBoot({ ...boot, settings });
       void run(() => api.setPreferences(settings));
     },
+    usage,
+    shut,
+    toggle: (panel) => {
+      const next = { ...shut, [panel]: !shut[panel] };
+      setShut(next);
+      kept.write("shut", next);
+    },
+    switchAI: (ai, until) => {
+      safa.saveSettings({ ...boot.settings, ai });
+      if (until) kept.write("back", { ai: boot.settings.ai, at: until });
+    },
+    say,
   };
+  change.current = safa.saveSettings;
   return (
     <SafaContext value={safa}>
       {screen.name === "connect" ? (
         <Connect />
       ) : (
-        <div className="shell">
-          <Sidebar screen={screen} />
-          <main>
-            {screen.name === "catchup" && <CatchUp />}
-            {screen.name === "tickets" && <Tickets />}
-            {screen.name === "reviews" && <Reviews />}
-            {screen.name === "auto" && <AutoReview />}
-            {screen.name === "ticket" && <TicketScreen key={screen.key} id={screen.key} />}
-          </main>
+        <div className="app">
+          <div className="shell">
+            <Sidebar screen={screen} />
+            <main>
+              {screen.name === "catchup" && <CatchUp />}
+              {screen.name === "tickets" && <Tickets />}
+              {screen.name === "reviews" && <Reviews />}
+              {screen.name === "auto" && <AutoReview />}
+              {screen.name === "tasks" && <Tasks first={screen.id} />}
+              {screen.name === "ticket" && <TicketScreen key={screen.key} id={screen.key} />}
+            </main>
+          </div>
+          <UsageBar />
+          <div className="corner">
+            {said && (
+              <div className="toast" role="status">
+                <span>{said}</span>
+                <button type="button" className="icon" aria-label="Dismiss" onClick={() => say("")}>
+                  <Icon name="close" />
+                </button>
+              </div>
+            )}
+            <ReminderPopup open={screen.name === "tasks" ? screen.id : undefined} />
+          </div>
         </div>
       )}
       {toast && screen.name !== "connect" && <ClosedToast ticket={toast} dismiss={() => setToast("")} />}
@@ -115,18 +190,19 @@ export function App() {
 }
 
 function Sidebar({ screen }: { screen: Screen }) {
-  const { state, trees, work, go, connected, settings, tools } = useSafa();
+  const { state, trees, work, go, connected, settings, tools, usage } = useSafa();
   const [closing, setClosing] = useState<string>();
   const sessions = useSessions();
   const open = state.tickets.flatMap((t) => {
     const w = openTree(trees, t.key, work[t.key]);
-    return w ? [{ t, w, running: sessions.filter((s) => s.path === w.path && !s.closed).length }] : [];
+    return w ? [{ t, w, running: sessions.filter((s) => s.place === w.path && !s.closed).length, used: usage?.tickets[t.key] ?? 0 }] : [];
   });
   const closingTicket = open.find((o) => o.t.key === closing);
   const count = needsYou(state.items);
   const waiting = toReview(state).filter((p) => p.reviewWanted).length;
   const ai = settings.ai === "codex" ? "Codex" : "Claude Code";
   const wanted = connected.filter((c) => c !== "ai").length;
+  const tasks = state.tasks.filter(needsNow).length;
   const broken = Object.keys(state.errors).length;
   return (
     <aside className="side">
@@ -147,11 +223,16 @@ function Sidebar({ screen }: { screen: Screen }) {
           Reviews
           {waiting > 0 && <span className="count wait">{waiting}</span>}
         </button>
+        <button type="button" aria-current={screen.name === "tasks" ? "page" : undefined} onClick={() => go({ name: "tasks" })}>
+          <Icon name="task" size={18} />
+          My tasks
+          {tasks > 0 && <span className="count wait">{tasks}</span>}
+        </button>
       </nav>
       {open.length > 0 && (
         <nav aria-label="Open worktrees" className="trees">
           <h2>Open worktrees</h2>
-          {open.map(({ t, running }) => (
+          {open.map(({ t, running, used }) => (
             <div key={t.key} className="tree-row">
               <button type="button" aria-current={screen.name === "ticket" && screen.key === t.key ? "true" : undefined} onClick={() => go({ name: "ticket", key: t.key })}>
                 <b>
@@ -159,7 +240,10 @@ function Sidebar({ screen }: { screen: Screen }) {
                   {t.key}
                 </b>
                 <span>{t.title}</span>
-                <small>{running ? `${running} ${running === 1 ? "terminal" : "terminals"} running` : "Idle"}</small>
+                <small>
+                  {running ? `${running} ${running === 1 ? "terminal" : "terminals"} running` : "Idle"}
+                  {used > 0 && `, ${tokens(used)} tokens`}
+                </small>
               </button>
               <button type="button" className="icon" aria-label={`Close the worktree for ${t.key}`} onClick={() => setClosing(t.key)}>
                 <Icon name="close" size={14} />

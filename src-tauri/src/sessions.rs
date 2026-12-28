@@ -27,6 +27,8 @@ pub struct Meta {
     pub code: Option<u32>,
     /// What the user asked for.
     pub prompt: String,
+    /// "claude" or "codex". Empty in older records, which are all of Claude.
+    pub ai: String,
     /// The files when it started, to tell what it changed.
     pub point: String,
     pub before: Vec<String>,
@@ -81,6 +83,10 @@ pub struct Session {
     /// There is something to evaluate.
     pub ready: bool,
     pub problems: Vec<Problem>,
+    pub ai: String,
+    pub path: String,
+    /// What the user asked last, to tell one talk from another.
+    pub about: String,
 }
 
 /// Errors that look alike.
@@ -110,11 +116,28 @@ pub struct Event {
 
 const LONG_WAIT_MS: u64 = 60_000;
 
-/// The command that runs `safad hook` for each event of one session.
-pub fn hook_settings(program: &Path, events: &Path) -> Value {
+/// One word of a command line that a shell reads. On Windows that is Git Bash
+/// or PowerShell, and only a path with a space needs quotes there.
+fn word(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        let text = text.replace('\\', "/");
+        return if text.contains(' ') { format!("\"{text}\"") } else { text };
+    }
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// The commands that run `safad hook` for each event of one session, and
+/// `safad status` for its status line, which knows the tokens and the limits.
+pub fn hook_settings(program: &Path, record: &Path) -> Value {
+    let events = record.join("events.jsonl");
     let hooks = serde_json::json!([{ "hooks": [{ "type": "command", "command": program, "args": ["hook", events], "timeout": 5 }] }]);
     let each = ["UserPromptSubmit", "PostToolUseFailure", "PermissionRequest", "PostToolUse", "StopFailure", "Stop", "SessionEnd"];
-    serde_json::json!({ "hooks": each.iter().map(|e| (e.to_string(), hooks.clone())).collect::<serde_json::Map<_, _>>() })
+    let line = format!("{} status {}", word(program), word(record));
+    serde_json::json!({
+        "hooks": each.iter().map(|e| (e.to_string(), hooks.clone())).collect::<serde_json::Map<_, _>>(),
+        "statusLine": { "type": "command", "command": line },
+    })
 }
 
 pub fn events(dir: &Path) -> Vec<Event> {
@@ -177,6 +200,12 @@ pub fn problems(all: &[Event], running: bool, now: u64) -> Vec<Problem> {
     problems
 }
 
+fn about(meta: &Meta, all: &[Event]) -> String {
+    let start: String = meta.prompt.chars().take(100).collect();
+    let asked = all.iter().rev().find(|e| e.event == "UserPromptSubmit" && (start.is_empty() || !e.text.starts_with(&start)));
+    asked.map(|e| first(&e.text)).unwrap_or_default()
+}
+
 /// A ticket's sessions with their evaluations and errors, newest first.
 pub fn list(root: &Path, ticket: &str, now: u64) -> Vec<Session> {
     let each = of_ticket(root, ticket).into_iter().map(|(meta, dir)| {
@@ -190,6 +219,9 @@ pub fn list(root: &Path, ticket: &str, now: u64) -> Vec<Session> {
             ready: evals::ready(&meta, &all),
             eval,
             problems: problems(&all, running, now),
+            about: about(&meta, &all),
+            ai: meta.ai,
+            path: meta.path,
             id: meta.id,
             name: meta.name,
             started_at: meta.started_at,
@@ -227,13 +259,13 @@ fn write_meta(dir: &Path, meta: &Meta) -> Result<(), String> {
     crate::settings::store(&dir.join("meta.json"), meta)
 }
 
-pub fn create(root: &Path, ticket: &str, name: &str, path: &str, prompt: &str) -> Result<(String, PathBuf), String> {
+pub fn create(root: &Path, ticket: &str, name: &str, path: &str, prompt: &str, ai: &str) -> Result<(String, PathBuf), String> {
     check_ticket(ticket)?;
     let id = uuid::Uuid::new_v4().to_string();
     let dir = folder(root, ticket, &id)?;
     fs::create_dir_all(dir.join("output")).map_err(|e| format!("Safa could not make a folder for this session: {e}"))?;
     let (point, before) = crate::files::snapshot(Path::new(path));
-    let meta = Meta { id: id.clone(), ticket: ticket.into(), name: name.into(), path: path.into(), prompt: prompt.trim().into(), point, before, started_at: now(), ..Default::default() };
+    let meta = Meta { id: id.clone(), ticket: ticket.into(), name: name.into(), path: path.into(), prompt: prompt.trim().into(), ai: ai.into(), point, before, started_at: now(), ..Default::default() };
     write_meta(&dir, &meta)?;
     Ok((id, dir))
 }
@@ -426,7 +458,7 @@ mod tests {
     #[test]
     fn groups_errors_and_long_waits() {
         let tmp = tempfile::tempdir().unwrap();
-        let (_, dir) = create(tmp.path(), "PAY-1", "Write the code", "/w", "Do it").unwrap();
+        let (_, dir) = create(tmp.path(), "PAY-1", "Write the code", "/w", "Do it", "claude").unwrap();
         let lines = [
             r#"{"at":1000,"event":"PostToolUseFailure","tool":"Bash","command":"npm test","error":"Exit code 1\nboom"}"#,
             r#"{"at":2000,"event":"PostToolUseFailure","tool":"Bash","command":"npm test","error":"Exit code 1\nbang"}"#,
@@ -446,15 +478,17 @@ mod tests {
         assert!(found.asking && found.running && found.ready && found.eval.is_none());
         ended(&dir, 0);
         assert!(!list(tmp.path(), "PAY-1", 900_000)[0].asking);
-        let hooks = hook_settings(Path::new("/a b/safad"), &dir.join("events.jsonl"));
+        let hooks = hook_settings(Path::new("/a b/safad"), Path::new("/it's/1"));
         assert_eq!(hooks["hooks"]["Stop"][0]["hooks"][0]["args"][0], "hook");
+        #[cfg(unix)]
+        assert_eq!(hooks["statusLine"]["command"], r"'/a b/safad' status '/it'\''s/1'");
     }
 
     #[test]
     fn keeps_and_guards_what_a_session_made() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("sessions");
-        let (id, dir) = create(&root, "PAY-1", "Reproduce", "/w", "Do it").unwrap();
+        let (id, dir) = create(&root, "PAY-1", "Reproduce", "/w", "Do it", "claude").unwrap();
         let out = dir.join("output");
         fs::write(out.join("plan.md"), "intro\n# The plan\n").unwrap();
         fs::write(out.join("refund-page.png"), b"abcd").unwrap();

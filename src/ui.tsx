@@ -1,8 +1,11 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { Boot, Settings, State, Work, Worktree } from "./api";
-import { attach, closeTerminal, openTerminal, useSessions } from "./terminals";
+import type { Boot, Settings, State, Usage, Work, Worktree } from "./api";
+import { attach, closeTerminal, openTerminal, useSessions, type Session } from "./terminals";
 
-export type Screen = { name: "catchup" } | { name: "tickets" } | { name: "ticket"; key: string } | { name: "reviews" } | { name: "auto" } | { name: "connect" };
+export type Screen = { name: "catchup" } | { name: "tickets" } | { name: "ticket"; key: string } | { name: "reviews" } | { name: "auto" } | { name: "tasks"; id?: string } | { name: "connect" };
+
+/** The parts of a screen that can be collapsed to make the terminal larger. */
+export type Panel = "left" | "right" | "tokens";
 
 export type Safa = Omit<Boot, "problem" | "state" | "work"> & {
   state: State;
@@ -17,6 +20,13 @@ export type Safa = Omit<Boot, "problem" | "state" | "work"> & {
   announceClosed: (key: string) => void;
   saveWork: (key: string, change: Work) => void;
   saveSettings: (s: Settings) => void;
+  /** Missing until Safa has read it. */
+  usage?: Usage;
+  shut: Record<Panel, boolean>;
+  toggle: (p: Panel) => void;
+  /** Uses the other AI, and goes back to this one at `until` if it is given. */
+  switchAI: (ai: Settings["ai"], until?: string) => void;
+  say: (text: string) => void;
 };
 
 export const SafaContext = createContext<Safa>(null!);
@@ -35,6 +45,20 @@ const paths = {
   play: "M7 5l11 7-11 7z",
   back: "M15 5l-7 7 7 7",
   close: "M6 6l12 12M18 6L6 18",
+  task: "M20 11v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h10M8 11l4 4 8-9",
+  note: "M5 4h14v11l-5 5H5zM14 20v-5h5M8 9h8M8 13h4",
+  repeat: "M4 11a7 7 0 0 1 7-6h8M16 2l3 3-3 3M20 13a7 7 0 0 1-7 6H5M8 22l-3-3 3-3",
+  bell: "M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4",
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  terminal: "M4 5h16v14H4zM7 9l3 3-3 3M12 15h5",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+  up: "M5 15l7-7 7 7",
+  leftShut: "M4 5h16v14H4zM9 5v14M16 9l-3 3 3 3",
+  leftOpen: "M4 5h16v14H4zM9 5v14M13 9l3 3-3 3",
+  rightShut: "M4 5h16v14H4zM15 5v14M8 9l3 3-3 3",
+  rightOpen: "M4 5h16v14H4zM15 5v14M11 9l-3 3 3 3",
+  tokensShut: "M4 5h16v14H4zM4 15h16M9 8l3 3 3-3",
+  tokensOpen: "M4 5h16v14H4zM4 15h16M9 11l3-3 3 3",
 };
 
 export const Icon = ({ name, size = 16 }: { name: keyof typeof paths; size?: number }) => (
@@ -110,10 +134,29 @@ export function Dialog({ title, onClose, children, kind = "" }: { title: string;
   );
 }
 
-export function Terminals({ path }: { path: string }) {
+const panelNames: Record<Panel, string> = { left: "ticket details", right: "workflow", tokens: "token usage" };
+
+/** Collapses or expands one part of the screen. */
+export function PanelButton({ panel }: { panel: Panel }) {
+  const { shut, toggle } = useSafa();
+  const label = `${shut[panel] ? "Expand" : "Collapse"} ${panelNames[panel]}`;
+  return (
+    <button type="button" className="icon panel-button" aria-label={label} title={label} aria-expanded={!shut[panel]} onClick={() => toggle(panel)}>
+      <Icon name={`${panel}${shut[panel] ? "Open" : "Shut"}`} size={18} />
+    </button>
+  );
+}
+
+export const Meter = ({ percent, tone = "" }: { percent: number; tone?: string }) => (
+  <span className={`meter ${tone}`} aria-hidden="true">
+    <i style={{ width: `${percent}%` }} />
+  </span>
+);
+
+export function Terminals({ path, place = path, empty, onShow }: { path: string; place?: string; empty?: string; onShow?: (s?: Session) => void }) {
   const { run } = useSafa();
   const all = useSessions();
-  const mine = all.filter((s) => s.path === path);
+  const mine = all.filter((s) => s.place === place);
   const [picked, setPicked] = useState<number>();
   const box = useRef<HTMLDivElement>(null);
   const current = mine.find((s) => s.key === picked) ?? mine.at(-1);
@@ -122,7 +165,9 @@ export function Terminals({ path }: { path: string }) {
   useEffect(() => {
     if (current && box.current) return attach(current, box.current);
   }, [current?.key]);
-  const add = () => run(() => openTerminal("shell", path, `Shell${mine.length ? " " + (mine.length + 1) : ""}`));
+  useEffect(() => onShow?.(current), [current?.key, current?.closed]);
+  const shells = mine.filter((s) => s.kind === "shell").length;
+  const add = () => run(() => openTerminal("shell", path, `Shell${shells ? " " + (shells + 1) : ""}`, "", "", { place }));
   return (
     <div className="terms">
       <div className="term-tabs" role="group" aria-label="Terminals">
@@ -145,7 +190,7 @@ export function Terminals({ path }: { path: string }) {
         )}
       </div>
       <div className="term-box" ref={box}>
-        {!current && <p>{path ? "Open a terminal to work here, or run a workflow step." : "Add a repository in Connections to open a terminal here."}</p>}
+        {!current && <p>{empty ?? (path ? "Open a terminal to work here, or run a workflow step." : "Add a repository in Connections to open a terminal here.")}</p>}
       </div>
     </div>
   );

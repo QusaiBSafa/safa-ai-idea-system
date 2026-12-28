@@ -45,6 +45,11 @@ impl Safa {
         self.dir.join("sessions")
     }
 
+    /// The folder for tasks that belong to no project. The service uses it too.
+    fn tasks(&self) -> PathBuf {
+        self.dir.join("tasks")
+    }
+
     fn configure(&self) -> Result<Value, String> {
         let params = json!({
             "settings": *self.settings.lock().unwrap(),
@@ -70,6 +75,16 @@ impl Safa {
         s.repos.iter().find(|r| r.path == path).cloned().ok_or("Add this repository in Connections first.".into())
     }
 
+    /// A folder that a terminal may open in.
+    fn terminal_folder(&self, path: &str) -> Result<PathBuf, String> {
+        let tasks = self.tasks();
+        if Path::new(path) == tasks {
+            std::fs::create_dir_all(&tasks).map_err(|e| format!("Safa could not make a folder for your tasks: {e}"))?;
+            return Ok(tasks);
+        }
+        self.folder(path).map(|(dir, _)| dir)
+    }
+
     /// Accepts a folder only if it is a connected repository or one of its worktrees.
     fn folder(&self, path: &str) -> Result<(PathBuf, Repo), String> {
         let repos = self.settings.lock().unwrap().repos.clone();
@@ -91,6 +106,7 @@ struct Boot {
     work: Work,
     state: Value,
     problem: Option<String>,
+    tasks_dir: PathBuf,
 }
 
 #[tauri::command(async)]
@@ -102,13 +118,17 @@ fn boot(safa: State<Safa>) -> Result<Boot, String> {
         tools: safa.tools.keys().cloned().collect(),
         work: safa.work.lock().unwrap().clone(),
         problem: safa.problem.lock().unwrap().clone(),
+        tasks_dir: safa.tasks(),
         state,
     })
 }
 
 /// Requests that the window may send to the service as they are.
-const ALLOWED: [&str; 19] =
-    ["state", "sync", "tickets.refresh", "reproduce.prompt", "skills.suggest", "review.start", "review.ask", "review.post", "review.verdict", "review.clear", "item.done", "item.snooze", "item.reply", "item.draft", "ticket.get", "ticket.comment", "ticket.move", "workflow.suggest", "pr.create"];
+const ALLOWED: [&str; 28] = [
+    "state", "sync", "tickets.refresh", "reproduce.prompt", "skills.suggest", "review.start", "review.ask", "review.post", "review.verdict",
+    "review.clear", "item.done", "item.snooze", "item.reply", "item.draft", "ticket.get", "ticket.comment", "ticket.move", "workflow.suggest",
+    "pr.create", "task.save", "task.delete", "task.done", "task.snooze", "task.run", "task.pause", "task.answer", "task.read", "usage.get",
+];
 
 #[tauri::command(async)]
 fn service(safa: State<Safa>, method: String, params: Value) -> Result<Value, String> {
@@ -284,7 +304,7 @@ struct Opened {
 }
 
 /// Opens a terminal. `kind` is "shell", "step" or "reproduce" (both run
-/// `prompt`), or "login".
+/// `prompt`), "talk" (about a task, and may `resume` a session), or "login".
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)]
 fn term_open(
@@ -295,29 +315,34 @@ fn term_open(
     prompt: String,
     ticket: String,
     name: String,
+    resume: Option<String>,
     cols: u16,
     rows: u16,
     output: Channel<Response>,
 ) -> Result<Opened, String> {
     let s = safa.settings.lock().unwrap().clone();
-    let is_step = kind == "step" || kind == "reproduce";
+    let is_talk = kind == "talk";
+    let is_step = is_talk || kind == "step" || kind == "reproduce";
     let mut session = None;
     let (dir, launch) = match kind.as_str() {
         "login" => (app.path().home_dir().map_err(|e| e.to_string())?, Some(tools::login(&s.ai, &safa.tools)?)),
-        "step" | "reproduce" => {
-            let dir = safa.folder(&path)?.0;
-            let (id, record) = sessions::create(&safa.sessions(), &ticket, &name, &path, &prompt)?;
+        "step" | "reproduce" | "talk" => {
+            let dir = safa.terminal_folder(&path)?;
+            let (id, record) = sessions::create(&safa.sessions(), &ticket, &name, &path, &prompt, &s.ai)?;
             let reproduce = kind == "reproduce";
             let hooks = record.join("settings.json");
             let run = tools::Run { id: &id, output: &record.join("output"), settings: &hooks, reproduce, chrome: reproduce && s.ai_auth == "plan" };
             let launch = service::program()
-                .and_then(|safad| settings::store(&hooks, &sessions::hook_settings(&safad, &record.join("events.jsonl"))))
-                .and_then(|_| tools::step(&s.ai, &safa.tools, &prompt, &run))
+                .and_then(|safad| settings::store(&hooks, &sessions::hook_settings(&safad, &record)))
+                .and_then(|_| match is_talk {
+                    true => tools::talk(&s.ai, &safa.tools, &tools::Talk { prompt: &prompt, resume: resume.as_deref() }, &run),
+                    false => tools::step(&s.ai, &safa.tools, &prompt, &run),
+                })
                 .inspect_err(|_| drop(std::fs::remove_dir_all(&record)))?;
             session = Some((id, record));
             (dir, Some(launch))
         }
-        _ => (safa.folder(&path)?.0, None),
+        _ => (safa.terminal_folder(&path)?, None),
     };
     let secret = safa.secrets.lock().unwrap().get("ai").cloned();
     let key = match (&secret, s.ai_auth.as_str(), is_step) {
@@ -326,10 +351,11 @@ fn term_open(
     };
     let record = session.as_ref().map(|(_, dir)| dir.clone());
     // Listed first, because the program could end before the call below returns.
-    if let Some((id, _)) = &session {
+    // Only the work on a ticket is evaluated, not a talk about a task.
+    if let Some((id, _)) = session.as_ref().filter(|_| !is_talk) {
         safa.evals.open.lock().unwrap().insert(id.clone(), ticket.clone());
     }
-    let ended = session.as_ref().map(|(id, _)| (id.clone(), ticket.clone()));
+    let ended = session.as_ref().filter(|_| !is_talk).map(|(id, _)| (id.clone(), ticket.clone()));
     let opened = safa.terminals.open(
         &dir,
         launch,

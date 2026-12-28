@@ -94,7 +94,7 @@ test("a suggested change is shown line by line", () => {
 
 test("a session's evaluation in a few words", () => {
   const session = (results: Check["result"][], more: Partial<Session> = {}): Session => ({
-    id: "s", name: "Test it", startedAt: 0, running: false, asking: false, stale: false, ready: true, problems: [], ...more,
+    id: "s", name: "Test it", startedAt: 0, running: false, asking: false, stale: false, ready: true, problems: [], ai: "claude", path: "/w", about: "", ...more,
     eval: { status: "ready", at: 0, summary: "", error: "", checks: results.map((result, i) => ({ id: `c${i}`, result, reason: "", evidence: "" })) },
   });
   expect(evalChip(session(["pass", "none"]))[0]).toBe("Passed");

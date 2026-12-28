@@ -50,6 +50,8 @@ type params struct {
 	Indexes     []int         `json:"indexes"`
 	Verdict     string        `json:"verdict"`
 	Session     sessionFacts  `json:"session"`
+	Task        Task          `json:"task"`
+	On          bool          `json:"on"`
 }
 
 func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (any, error) {
@@ -127,6 +129,28 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 		return true, a.verdict(ctx, p.ID, p.Verdict)
 	case "review.clear":
 		return true, a.clearReview(p.ID)
+	case "task.save":
+		return a.saveTask(p.Task)
+	case "task.delete":
+		return true, a.deleteTask(p.ID)
+	case "task.done":
+		return true, a.finishTask(p.ID, p.On)
+	case "task.snooze":
+		until, err := time.Parse(time.RFC3339, p.Until)
+		if err != nil {
+			return nil, err
+		}
+		return true, a.snoozeTask(p.ID, until)
+	case "task.run":
+		return true, a.runTaskNow(p.ID)
+	case "task.pause":
+		return true, a.pauseTask(p.ID, p.On)
+	case "task.answer":
+		return true, a.answerTask(p.ID, p.Text)
+	case "task.read":
+		return true, a.readTask(p.ID)
+	case "usage.get":
+		return a.readUsage(ctx), nil
 	case "pr.create":
 		return a.openPR(ctx, p.Repo, p.Title, p.Description, p.Branch, p.Base)
 	}
@@ -220,6 +244,7 @@ func serve(in io.Reader, out io.Writer, endpoints Endpoints) {
 	app := newApp(func(event string, data any) { send(response{Event: event, Data: data}) })
 	app.endpoints = endpoints
 	go app.run(ctx)
+	go app.runTasks(ctx)
 
 	lines := bufio.NewScanner(in)
 	lines.Buffer(make([]byte, 64<<10), 16<<20)
@@ -242,12 +267,24 @@ func serve(in io.Reader, out io.Writer, endpoints Endpoints) {
 			go answer()
 		}
 	}
+	// The window closed. Stop the tasks, or their programs would go on alone.
+	cancel()
+	stopped := make(chan struct{})
+	go func() { app.working.Wait(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(1500 * time.Millisecond):
+	}
 }
 
 func main() {
 	// Claude Code runs this from a session's hooks.
 	if len(os.Args) == 3 && os.Args[1] == "hook" {
 		hook(os.Stdin, os.Args[2], time.Now())
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "status" {
+		status(os.Stdin, os.Stdout, os.Args[2], time.Now())
 		return
 	}
 	e := defaultEndpoints

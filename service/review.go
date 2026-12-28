@@ -240,7 +240,7 @@ func (a *App) review(ctx context.Context, p PullRequest, options ReviewOptions) 
 	answer, err := a.askWith(ctx, cfg, reviewPrompt(p, options.Prompt, c.diff, c.cut, at.local), askOptions{
 		dir: at.dir, tools: at.tools, model: options.Model, effort: options.Effort, limit: reviewLimit,
 		// The pull request is someone else's, so no project file configures Claude.
-		userSettingsOnly: true,
+		userSettingsOnly: true, name: "Reviews",
 	})
 	if err != nil {
 		return nil, err
