@@ -60,7 +60,7 @@ pub struct Run<'a> {
     pub id: &'a str,
     /// The only folder outside the worktree that the AI may write to.
     pub output: &'a Path,
-    /// Hooks that record errors, added to the user's own settings.
+    /// Hooks that record what happens, added to the user's own settings.
     pub settings: &'a Path,
     /// A run that reproduces a ticket's issue in the running app.
     pub reproduce: bool,

@@ -49,6 +49,7 @@ type params struct {
 	Options     ReviewOptions `json:"options"`
 	Indexes     []int         `json:"indexes"`
 	Verdict     string        `json:"verdict"`
+	Session     sessionFacts  `json:"session"`
 }
 
 func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (any, error) {
@@ -103,6 +104,8 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 			return nil, err
 		}
 		return parseFix(answer)
+	case "session.evaluate": // not for the window: Rust checks the folder first
+		return a.evaluate(ctx, cfg, p.Path, p.Key, p.Session)
 	case "review.start":
 		options := p.Options.checked()
 		pr, err := a.startReview(p.ID, options, false)

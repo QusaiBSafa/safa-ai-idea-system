@@ -1,3 +1,4 @@
+mod evals;
 mod files;
 mod fixes;
 mod git;
@@ -35,6 +36,7 @@ struct Safa {
     service: service::Service,
     terminals: term::Terminals,
     fixes: fixes::Saved,
+    evals: evals::Runner,
     problem: Mutex<Option<String>>,
 }
 
@@ -304,7 +306,7 @@ fn term_open(
         "login" => (app.path().home_dir().map_err(|e| e.to_string())?, Some(tools::login(&s.ai, &safa.tools)?)),
         "step" | "reproduce" => {
             let dir = safa.folder(&path)?.0;
-            let (id, record) = sessions::create(&safa.sessions(), &ticket, &name, &path)?;
+            let (id, record) = sessions::create(&safa.sessions(), &ticket, &name, &path, &prompt)?;
             let reproduce = kind == "reproduce";
             let hooks = record.join("settings.json");
             let run = tools::Run { id: &id, output: &record.join("output"), settings: &hooks, reproduce, chrome: reproduce && s.ai_auth == "plan" };
@@ -323,6 +325,11 @@ fn term_open(
         _ => None,
     };
     let record = session.as_ref().map(|(_, dir)| dir.clone());
+    // Listed first, because the program could end before the call below returns.
+    if let Some((id, _)) = &session {
+        safa.evals.open.lock().unwrap().insert(id.clone(), ticket.clone());
+    }
+    let ended = session.as_ref().map(|(id, _)| (id.clone(), ticket.clone()));
     let opened = safa.terminals.open(
         &dir,
         launch,
@@ -335,13 +342,18 @@ fn term_open(
             if let Some(record) = record {
                 sessions::ended(&record, code);
             }
-            drop(app.emit("term-exit", json!({ "id": id, "code": code })))
+            drop(app.emit("term-exit", json!({ "id": id, "code": code })));
+            if let Some((session, ticket)) = ended {
+                app.state::<Safa>().evals.open.lock().unwrap().remove(&session);
+                let _ = evaluate(&app, &ticket, &session, false);
+            }
         },
     );
     match opened {
         Ok(id) => Ok(Opened { id, session: session.map(|(id, _)| id) }),
         Err(e) => {
-            if let Some((_, record)) = session {
+            if let Some((id, record)) = session {
+                safa.evals.open.lock().unwrap().remove(&id);
                 let _ = std::fs::remove_dir_all(record);
             }
             Err(e)
@@ -363,9 +375,34 @@ fn claude_dir(app: &AppHandle) -> Result<PathBuf, String> {
     }
 }
 
+/// Evaluates one session. This takes as long as Claude needs.
+fn evaluate(app: &AppHandle, ticket: &str, session: &str, forced: bool) -> Result<(), String> {
+    let safa = app.state::<Safa>();
+    let record = sessions::folder(&safa.sessions(), ticket, session)?;
+    let meta = sessions::read_meta(&record).ok_or("That session is no longer kept.")?;
+    safa.folder(&meta.path)?;
+    safa.evals.evaluate(&record, &claude_dir(app)?, forced, |facts| safa.service.call("session.evaluate", facts))
+}
+
+/// Evaluates sessions that are still open, but where Claude has finished.
+fn watch_sessions(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        let open = app.state::<Safa>().evals.open.lock().unwrap().clone();
+        for (session, ticket) in open {
+            let _ = evaluate(&app, &ticket, &session, false);
+        }
+    });
+}
+
 #[tauri::command(async)]
-fn session_errors(safa: State<Safa>, ticket: String, session: String) -> sessions::Errors {
-    sessions::errors(&safa.sessions(), &ticket, &session, sessions::now())
+fn list_sessions(safa: State<Safa>, ticket: String) -> Vec<sessions::Session> {
+    sessions::list(&safa.sessions(), &ticket, sessions::now())
+}
+
+#[tauri::command(async)]
+fn evaluate_session(app: AppHandle, ticket: String, session: String) -> Result<(), String> {
+    evaluate(&app, &ticket, &session, true)
 }
 
 #[tauri::command(async)]
@@ -483,12 +520,14 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         service,
         terminals: Default::default(),
         fixes: Default::default(),
+        evals: Default::default(),
         problem: Mutex::new(problem),
         dir,
     };
     safa.configure()?;
     sessions::tidy(&safa.sessions());
     app.manage(safa);
+    watch_sessions(app.handle().clone());
 
     // With a tray icon, closing the window keeps the scheduled checks running.
     let menu = Menu::with_items(
@@ -552,7 +591,8 @@ pub fn run() {
             find_symbols,
             open_in_editor,
             list_skills,
-            session_errors,
+            list_sessions,
+            evaluate_session,
             suggest_fix,
             save_fix,
             undo_fix,
@@ -572,6 +612,7 @@ pub fn run() {
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 if let Some(safa) = app.try_state::<Safa>() {
+                    safa.evals.closing.store(true, std::sync::atomic::Ordering::Relaxed);
                     safa.terminals.close_all();
                     safa.service.stop();
                 }

@@ -107,7 +107,7 @@ export type Work = {
   reproduceSession?: string;
   /** Texts to send with skills, by skill name. */
   skills?: Record<string, string>;
-  /** Errors that were fixed, and the file each fix was saved in. */
+  /** Errors and failed checks that were fixed, and the file each fix was saved in. */
   fixed?: Record<string, string>;
   path?: string;
   /** A closed worktree is kept on disk, but no longer listed as open. */
@@ -128,9 +128,23 @@ export type Report = {
   progress: { done: boolean; text: string }[];
   result: { happened: boolean; summary: string; screenshots: number } | null;
 };
-export type Run = { id: string; name: string; startedAt: number; running: boolean; asking: boolean };
-export type Problem = { key: string; title: string; chip: string; log: string; step: string; count: number; at: number };
-export type Errors = { sessions: Run[]; problems: Problem[] };
+export type Problem = { key: string; title: string; chip: string; log: string; count: number; at: number };
+export type Check = { id: string; result: "pass" | "partly" | "fail" | "none"; reason: string; evidence: string };
+export type Eval = { status: "busy" | "ready" | "failed"; at: number; summary: string; checks: Check[]; error: string };
+/** A Claude step, how it went, and whether it can be told something now. */
+export type Session = {
+  id: string;
+  name: string;
+  startedAt: number;
+  running: boolean;
+  asking: boolean;
+  eval: Eval | null;
+  /** Claude did more after it was evaluated. */
+  stale: boolean;
+  /** There is something to evaluate. */
+  ready: boolean;
+  problems: Problem[];
+};
 export type Fix = { why: string; file: string; old: string; new: string; note: string };
 export type Boot = {
   settings: Settings;
@@ -174,7 +188,8 @@ export const api = {
   sessionReport: (ticket: string, session: string) => invoke<Report>("session_report", { ticket, session }),
   openOutputFolder: (ticket: string, session: string) => invoke("open_output_folder", { ticket, session }),
   attachOutput: (ticket: string, o: Output) => invoke("attach_output", { ticket, session: o.session, file: o.file }),
-  sessionErrors: (ticket: string, session = "") => invoke<Errors>("session_errors", { ticket, session }),
+  listSessions: (ticket: string) => invoke<Session[]>("list_sessions", { ticket }),
+  evaluateSession: (ticket: string, session: string) => invoke("evaluate_session", { ticket, session }),
   suggestFix: (path: string, error: string) => invoke<Fix>("suggest_fix", { path, error }),
   saveFix: (path: string, f: Fix) => invoke("save_fix", { path, file: f.file, old: f.old, new: f.new }),
   undoFix: (path: string, file: string) => invoke("undo_fix", { path, file }),

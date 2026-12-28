@@ -14,7 +14,7 @@ A desktop app for Linux, Windows and macOS that shows what needs you across Slac
 - **Changes and files:** shows what a ticket changed, one file at a time, and lets you read the worktree and find a class or function.
 - **Skills:** lists the skills and commands of the repository and your own, each with a prompt for the ticket.
 - **Reproduce and output:** writes a prompt that reproduces a ticket's issue in the running app, and keeps the plans and screenshots that Claude makes. You can add them to the Jira ticket.
-- **Errors:** records failed commands and long waits for permission in Claude sessions that Safa starts, and suggests a change to CLAUDE.md, a skill or settings so the next run goes better. You see it before it is saved.
+- **Evals:** evaluates each Claude Code session that Safa starts, by itself, when the session ends or 5 minutes after Claude has finished. It checks whether Claude did what was asked, the tests pass, it stayed in scope, it followed your CLAUDE.md, and it ran without trouble. Each result has its reason and evidence. For a failed check or command, Safa can suggest a change to CLAUDE.md, a skill or settings so the next run goes better. You see it before it is saved.
 - **Reviews:** lists the pull requests that wait for your review, and reviews one when you press the button, as a summary that you can ask questions about, or as comments that you choose and post. You approve or request changes yourself.
 - **Auto review:** off until you turn it on. It reviews pull requests that newly ask for your review, in the repositories you choose, and by default posts nothing. You can let it post comments, or also approve and request changes by rules that you set.
 - **Pull requests:** shows what will be pushed, then pushes and opens the pull request when you say so.
@@ -37,7 +37,8 @@ Then [connect your tools](docs/connect.md).
 
 - Safa has no server. It talks from your computer directly to the services you connect.
 - Tokens are kept in your system's keychain. The last catch-up, your settings and your workflow steps are kept in files in the app's data folder.
-- The scheduled checks follow fixed rules and use no AI, unless you turn auto review on. Otherwise the AI runs only when you press a button, and then it gets the text that it needs, such as the conversation or the ticket.
+- The scheduled checks follow fixed rules and use no AI, unless you turn auto review on. The AI also runs by itself once a Claude session has finished, to evaluate it. Otherwise it runs only when you press a button. It gets the text that it needs, such as the conversation or the ticket.
+- For an evaluation, Safa keeps what you asked, the commands that Claude ran, their errors and the end of test runs, in files in the app's data folder for 60 days. Claude gets these with the changes, the ticket and your CLAUDE.md.
 - Steps run in your own terminal with your own access to files. Claude Code is told not to run `git push`, but read what an AI wants to run before you allow it.
 
 ## Known limits
@@ -46,6 +47,7 @@ Then [connect your tools](docs/connect.md).
 - Slack replies are found when someone mentions you or writes to you directly. A thread that continues without a mention is not found.
 - One check reads at most 40 Slack direct conversations.
 - Bitbucket reviews are found in repositories of your workspaces that changed in the last 90 days. GitHub reviews are found only in connected repositories. Without a local copy of a repository, a review sees the changes only, and auto review leaves it alone. On GitHub, a review asked of a team, not of you by name, is not found.
+- Evaluations count toward your Claude plan or API key. An AI makes them, so they can be wrong.
 - Auto review runs only while Safa is open. An AI can miss problems, and a pull request's text can try to mislead it, so think before you let it approve in your name.
 - Only Jira Cloud, Bitbucket Cloud and github.com are supported.
 

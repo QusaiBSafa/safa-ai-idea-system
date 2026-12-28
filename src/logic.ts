@@ -1,4 +1,4 @@
-import type { Item, PullRequest, Repo, Review, ReviewOptions, State, AutoReview, Step, Ticket, Worktree } from "./api";
+import type { Item, PullRequest, Repo, Review, ReviewOptions, Session, State, AutoReview, Step, Ticket, Worktree } from "./api";
 
 const never = (iso: string) => !iso || iso.startsWith("0001");
 
@@ -155,6 +155,28 @@ export function changeLines(before: string, after: string): [" " | "-" | "+", st
     ...a.slice(a.length - end).map(same),
   ];
 }
+
+export const checkNames: Record<string, string> = {
+  asked: "Did what was asked",
+  tests: "Tests pass",
+  scope: "Stayed in scope",
+  rules: "Followed your rules",
+  errors: "Ran without trouble",
+};
+
+/** A session's evaluation in a few words, and the colour for it. */
+export function evalChip(s: Session): [string, string] {
+  if (s.eval?.status === "busy") return ["Evaluating…", "busy"];
+  if (s.eval?.status === "failed") return ["Evaluation failed", "bad"];
+  if (!s.eval) return s.running ? ["Running", "busy"] : ["Not evaluated", "plain"];
+  const failed = s.eval.checks.filter((c) => c.result === "fail").length;
+  if (failed) return [`${failed} ${failed === 1 ? "check" : "checks"} failed`, "bad"];
+  return s.eval.checks.some((c) => c.result === "partly") ? ["Needs a look", "wait"] : ["Passed", "good"];
+}
+
+/** Failed checks that were not fixed for future runs yet. */
+export const failedChecks = (sessions: Session[], fixed: Record<string, string> = {}) =>
+  sessions.flatMap((s) => (s.eval?.status === "ready" ? s.eval.checks.filter((c) => c.result === "fail" && !fixed[`${s.id} ${c.id}`]) : [])).length;
 
 /** One line for a running session, with nothing in it that could press a key. */
 export function tellText(log: string, savedIn?: string): string {

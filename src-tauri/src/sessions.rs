@@ -1,7 +1,10 @@
 //! A folder for each Claude step, so its documents, screenshots and errors stay
 //! with the ticket: `<app data>/sessions/<ticket>/<id>/`.
 
-use crate::files::inside;
+use crate::{
+    evals::{self, Eval},
+    files::inside,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -22,6 +25,11 @@ pub struct Meta {
     pub started_at: u64,
     pub ended_at: Option<u64>,
     pub code: Option<u32>,
+    /// What the user asked for.
+    pub prompt: String,
+    /// The files when it started, to tell what it changed.
+    pub point: String,
+    pub before: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -57,16 +65,22 @@ pub struct Report {
     pub result: Option<Outcome>,
 }
 
-/// A Claude step, and whether it can be told something now.
+/// A Claude step, how it went, and whether it can be told something now.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Summary {
+pub struct Session {
     pub id: String,
     pub name: String,
     pub started_at: u64,
     pub running: bool,
     /// Claude is waiting for an answer to a permission question.
     pub asking: bool,
+    pub eval: Option<Eval>,
+    /// Claude did more after it was evaluated.
+    pub stale: bool,
+    /// There is something to evaluate.
+    pub ready: bool,
+    pub problems: Vec<Problem>,
 }
 
 /// Errors that look alike.
@@ -76,27 +90,22 @@ pub struct Problem {
     pub title: String,
     pub chip: String,
     pub log: String,
-    /// The step where it happened last.
-    pub step: String,
     pub count: u32,
     pub at: u64,
 }
 
-#[derive(Debug, Serialize)]
-pub struct Errors {
-    pub sessions: Vec<Summary>,
-    pub problems: Vec<Problem>,
-}
-
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
-struct Event {
-    at: u64,
-    event: String,
-    tool: String,
-    command: String,
-    error: String,
-    interrupted: bool,
+pub struct Event {
+    pub at: u64,
+    pub event: String,
+    pub tool: String,
+    pub command: String,
+    pub error: String,
+    pub interrupted: bool,
+    pub background: bool,
+    pub test: bool,
+    pub text: String,
 }
 
 const LONG_WAIT_MS: u64 = 60_000;
@@ -104,11 +113,11 @@ const LONG_WAIT_MS: u64 = 60_000;
 /// The command that runs `safad hook` for each event of one session.
 pub fn hook_settings(program: &Path, events: &Path) -> Value {
     let hooks = serde_json::json!([{ "hooks": [{ "type": "command", "command": program, "args": ["hook", events], "timeout": 5 }] }]);
-    let each = ["PostToolUseFailure", "PermissionRequest", "PostToolUse", "StopFailure", "Stop", "SessionEnd"];
+    let each = ["UserPromptSubmit", "PostToolUseFailure", "PermissionRequest", "PostToolUse", "StopFailure", "Stop", "SessionEnd"];
     serde_json::json!({ "hooks": each.iter().map(|e| (e.to_string(), hooks.clone())).collect::<serde_json::Map<_, _>>() })
 }
 
-fn events(dir: &Path) -> Vec<Event> {
+pub fn events(dir: &Path) -> Vec<Event> {
     let mut text = vec![];
     if let Ok(file) = fs::File::open(dir.join("events.jsonl")) {
         let _ = file.take(5 << 20).read_to_end(&mut text);
@@ -116,7 +125,7 @@ fn events(dir: &Path) -> Vec<Event> {
     String::from_utf8_lossy(&text).lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
 }
 
-fn first(text: &str) -> String {
+pub fn first(text: &str) -> String {
     text.lines().next().unwrap_or_default().chars().take(200).collect()
 }
 
@@ -126,7 +135,7 @@ fn note(list: &mut Vec<Problem>, found: Problem, waited: u64) {
         Some(p) => {
             p.count += 1;
             if found.at >= p.at {
-                (p.at, p.log, p.step) = (found.at, found.log, found.step);
+                (p.at, p.log) = (found.at, found.log);
             }
             if waited == 0 && p.chip != "Stopped Claude" {
                 p.chip = format!("Failed {} times", p.count);
@@ -136,46 +145,57 @@ fn note(list: &mut Vec<Problem>, found: Problem, waited: u64) {
     }
 }
 
-/// The errors of a ticket's sessions, or of one of them. Plain rules, no AI.
-pub fn errors(root: &Path, ticket: &str, only: &str, now: u64) -> Errors {
-    let mut sessions = vec![];
+/// The errors of a session. Plain rules, no AI.
+pub fn problems(all: &[Event], running: bool, now: u64) -> Vec<Problem> {
     let mut problems: Vec<Problem> = vec![];
-    for (meta, dir) in of_ticket(root, ticket) {
-        let all = events(&dir);
-        let running = meta.ended_at.is_none();
-        let asking = running && all.last().is_some_and(|e| e.event == "PermissionRequest");
-        sessions.push(Summary { id: meta.id.clone(), name: meta.name.clone(), started_at: meta.started_at, running, asking });
-        if !only.is_empty() && only != meta.id {
-            continue;
-        }
-        for (i, e) in all.iter().enumerate() {
-            let what = if e.command.is_empty() { e.tool.clone() } else { first(&e.command) };
-            let shown = if e.command.is_empty() { e.error.clone() } else { format!("$ {}\n{}", e.command, e.error).trim_end().to_string() };
-            let problem = |key: String, title: String, chip: &str, log: String| Problem { key, title, chip: chip.into(), log, step: meta.name.clone(), count: 1, at: e.at };
-            match e.event.as_str() {
-                "PostToolUseFailure" if !e.interrupted => {
-                    let key = format!("{}\u{1f}{}\u{1f}{}", e.tool, first(&e.command), first(&e.error));
-                    note(&mut problems, problem(key, format!("`{what}` failed"), "Failed once", shown), 0);
-                }
-                "StopFailure" => {
-                    let key = format!("stop\u{1f}{}", first(&e.error));
-                    note(&mut problems, problem(key, "Claude stopped with an error".into(), "Stopped Claude", e.error.clone()), 0);
-                }
-                "PermissionRequest" => {
-                    let until = all.get(i + 1).map_or(if running { now } else { e.at }, |next| next.at);
-                    let waited = until.saturating_sub(e.at);
-                    if waited >= LONG_WAIT_MS {
-                        let key = format!("wait\u{1f}{}\u{1f}{}", e.tool, first(&e.command));
-                        let title = format!("Claude waited for permission to run `{what}`");
-                        note(&mut problems, problem(key, title, &format!("Waited {} min", waited / 60_000), shown), waited);
-                    }
-                }
-                _ => {}
+    for (i, e) in all.iter().enumerate() {
+        let what = if e.command.is_empty() { e.tool.clone() } else { first(&e.command) };
+        let shown = if e.command.is_empty() { e.error.clone() } else { format!("$ {}\n{}", e.command, e.error).trim_end().to_string() };
+        let problem = |key: String, title: String, chip: &str, log: String| Problem { key, title, chip: chip.into(), log, count: 1, at: e.at };
+        match e.event.as_str() {
+            "PostToolUseFailure" if !e.interrupted => {
+                let key = format!("{}\u{1f}{}\u{1f}{}", e.tool, first(&e.command), first(&e.error));
+                note(&mut problems, problem(key, format!("`{what}` failed"), "Failed once", shown), 0);
             }
+            "StopFailure" => {
+                let key = format!("stop\u{1f}{}", first(&e.error));
+                note(&mut problems, problem(key, "Claude stopped with an error".into(), "Stopped Claude", e.error.clone()), 0);
+            }
+            "PermissionRequest" => {
+                let until = all.get(i + 1).map_or(if running { now } else { e.at }, |next| next.at);
+                let waited = until.saturating_sub(e.at);
+                if waited >= LONG_WAIT_MS {
+                    let key = format!("wait\u{1f}{}\u{1f}{}", e.tool, first(&e.command));
+                    let title = format!("Claude waited for permission to run `{what}`");
+                    note(&mut problems, problem(key, title, &format!("Waited {} min", waited / 60_000), shown), waited);
+                }
+            }
+            _ => {}
         }
     }
     problems.sort_by(|a, b| b.at.cmp(&a.at));
-    Errors { sessions, problems }
+    problems
+}
+
+/// A ticket's sessions with their evaluations and errors, newest first.
+pub fn list(root: &Path, ticket: &str, now: u64) -> Vec<Session> {
+    let each = of_ticket(root, ticket).into_iter().map(|(meta, dir)| {
+        let all = events(&dir);
+        let running = meta.ended_at.is_none();
+        let eval = evals::read(&dir);
+        Session {
+            running,
+            asking: running && all.last().is_some_and(|e| e.event == "PermissionRequest"),
+            stale: eval.as_ref().is_some_and(|e| e.status != "busy" && e.events != evals::count(&all)),
+            ready: evals::ready(&meta, &all),
+            eval,
+            problems: problems(&all, running, now),
+            id: meta.id,
+            name: meta.name,
+            started_at: meta.started_at,
+        }
+    });
+    each.collect()
 }
 
 const KEEP_MS: u64 = 60 * 24 * 3600 * 1000;
@@ -199,7 +219,7 @@ pub fn folder(root: &Path, ticket: &str, id: &str) -> Result<PathBuf, String> {
     Ok(root.join(ticket).join(id))
 }
 
-fn read_meta(dir: &Path) -> Option<Meta> {
+pub fn read_meta(dir: &Path) -> Option<Meta> {
     serde_json::from_slice(&fs::read(dir.join("meta.json")).ok()?).ok()
 }
 
@@ -207,12 +227,14 @@ fn write_meta(dir: &Path, meta: &Meta) -> Result<(), String> {
     crate::settings::store(&dir.join("meta.json"), meta)
 }
 
-pub fn create(root: &Path, ticket: &str, name: &str, path: &str) -> Result<(String, PathBuf), String> {
+pub fn create(root: &Path, ticket: &str, name: &str, path: &str, prompt: &str) -> Result<(String, PathBuf), String> {
     check_ticket(ticket)?;
     let id = uuid::Uuid::new_v4().to_string();
     let dir = folder(root, ticket, &id)?;
     fs::create_dir_all(dir.join("output")).map_err(|e| format!("Safa could not make a folder for this session: {e}"))?;
-    write_meta(&dir, &Meta { id: id.clone(), ticket: ticket.into(), name: name.into(), path: path.into(), started_at: now(), ..Default::default() })?;
+    let (point, before) = crate::files::snapshot(Path::new(path));
+    let meta = Meta { id: id.clone(), ticket: ticket.into(), name: name.into(), path: path.into(), prompt: prompt.trim().into(), point, before, started_at: now(), ..Default::default() };
+    write_meta(&dir, &meta)?;
     Ok((id, dir))
 }
 
@@ -243,7 +265,10 @@ pub fn tidy(root: &Path) {
             let Some(mut meta) = read_meta(&dir) else { continue };
             if now().saturating_sub(meta.started_at) > KEEP_MS {
                 let _ = fs::remove_dir_all(&dir);
-            } else if meta.ended_at.is_none() {
+                continue;
+            }
+            evals::tidy(&dir);
+            if meta.ended_at.is_none() {
                 meta.ended_at = Some(meta.started_at);
                 let _ = write_meta(&dir, &meta);
             }
@@ -267,7 +292,7 @@ fn image_type(file: &str) -> Option<&'static str> {
 }
 
 /// Reads at most `max` bytes of a file that Claude wrote.
-fn read_in(dir: &Path, file: &str, max: u64) -> Option<Vec<u8>> {
+pub fn read_in(dir: &Path, file: &str, max: u64) -> Option<Vec<u8>> {
     let full = inside(dir, file).ok()?;
     if !fs::metadata(&full).ok()?.is_file() {
         return None;
@@ -277,7 +302,7 @@ fn read_in(dir: &Path, file: &str, max: u64) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-fn clip(text: &str, max: usize) -> String {
+pub fn clip(text: &str, max: usize) -> String {
     text.trim().chars().take(max).collect()
 }
 
@@ -401,7 +426,7 @@ mod tests {
     #[test]
     fn groups_errors_and_long_waits() {
         let tmp = tempfile::tempdir().unwrap();
-        let (id, dir) = create(tmp.path(), "PAY-1", "Write the code", "/w").unwrap();
+        let (_, dir) = create(tmp.path(), "PAY-1", "Write the code", "/w", "Do it").unwrap();
         let lines = [
             r#"{"at":1000,"event":"PostToolUseFailure","tool":"Bash","command":"npm test","error":"Exit code 1\nboom"}"#,
             r#"{"at":2000,"event":"PostToolUseFailure","tool":"Bash","command":"npm test","error":"Exit code 1\nbang"}"#,
@@ -414,14 +439,13 @@ mod tests {
             r#"{"at":400000,"event":"PermissionRequest","tool":"Write","command":"/w/a"}"#,
         ];
         fs::write(dir.join("events.jsonl"), lines.join("\n")).unwrap();
-        let found = errors(tmp.path(), "PAY-1", "", 401_000);
+        let found = list(tmp.path(), "PAY-1", 401_000).remove(0);
         let seen: Vec<_> = found.problems.iter().map(|p| (p.title.as_str(), p.chip.as_str())).collect();
         assert_eq!(seen, [("Claude waited for permission to run `make db`", "Waited 6 min"), ("`npm test` failed", "Failed 2 times")]);
         assert_eq!(found.problems[1].log, "$ npm test\nExit code 1\nbang");
-        assert!(found.sessions[0].asking && found.sessions[0].running);
+        assert!(found.asking && found.running && found.ready && found.eval.is_none());
         ended(&dir, 0);
-        assert!(!errors(tmp.path(), "PAY-1", &id, 900_000).sessions[0].asking);
-        assert!(errors(tmp.path(), "PAY-1", "other", 900_000).problems.is_empty());
+        assert!(!list(tmp.path(), "PAY-1", 900_000)[0].asking);
         let hooks = hook_settings(Path::new("/a b/safad"), &dir.join("events.jsonl"));
         assert_eq!(hooks["hooks"]["Stop"][0]["hooks"][0]["args"][0], "hook");
     }
@@ -430,7 +454,7 @@ mod tests {
     fn keeps_and_guards_what_a_session_made() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("sessions");
-        let (id, dir) = create(&root, "PAY-1", "Reproduce", "/w").unwrap();
+        let (id, dir) = create(&root, "PAY-1", "Reproduce", "/w", "Do it").unwrap();
         let out = dir.join("output");
         fs::write(out.join("plan.md"), "intro\n# The plan\n").unwrap();
         fs::write(out.join("refund-page.png"), b"abcd").unwrap();
