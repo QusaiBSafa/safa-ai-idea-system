@@ -65,10 +65,18 @@ type App struct {
 	posting     map[string]bool // pull requests that are being posted to
 	autoRunning bool
 	spawn       func(func()) // runs work that a check does not wait for
+
+	usage    *usage
+	tasks    []*Task
+	taskWake chan struct{}
+	taskRuns map[string]context.CancelFunc // the tasks that the AI works on now
+	working  sync.WaitGroup
+	taskCtx  context.Context // ends when Safa closes
 }
 
 func newApp(emit func(string, any)) *App {
-	return &App{emit: emit, now: time.Now, endpoints: defaultEndpoints, data: emptySaved(), wake: make(chan struct{}, 1), posting: map[string]bool{}, spawn: func(f func()) { go f() }}
+	return &App{emit: emit, now: time.Now, endpoints: defaultEndpoints, data: emptySaved(), wake: make(chan struct{}, 1), posting: map[string]bool{}, spawn: func(f func()) { go f() },
+		usage: newUsage(), taskWake: make(chan struct{}, 1), taskRuns: map[string]context.CancelFunc{}}
 }
 
 func emptySaved() saved {
@@ -99,6 +107,8 @@ func (a *App) configure(cfg Config) {
 			}
 		}
 		cleanReviews(cfg)
+		a.usage.load(cfg.DataDir)
+		a.loadTasks()
 	}
 	// Forget what came from a service that is no longer connected.
 	for name := range a.data.BySource {
@@ -115,6 +125,7 @@ func (a *App) configure(cfg Config) {
 	case a.wake <- struct{}{}:
 	default:
 	}
+	a.wakeTasks()
 }
 
 func connected(cfg Config, name string) bool {
@@ -333,20 +344,7 @@ func (a *App) dropReviews() {
 	}
 }
 
-func (a *App) save() error {
-	raw, err := json.Marshal(a.data)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(a.cfg.DataDir, 0o700); err != nil {
-		return err
-	}
-	tmp := a.file() + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, a.file())
-}
+func (a *App) save() error { return writeFile(a.file(), a.data) }
 
 // jira signs in, so what it returns is ready to use.
 func (a *App) jira(ctx context.Context, cfg Config) (*jira, error) {
@@ -507,7 +505,7 @@ func (a *App) visible() []Item {
 func (a *App) state() State {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s := State{Items: a.visible(), Tickets: []Ticket{}, PRs: []PullRequest{}, Errors: map[string]string{}, LastSync: a.data.LastSync, TicketsAt: a.data.TicketsAt, NextSync: a.next, Syncing: a.syncing, Reviews: maps.Clone(a.data.Reviews), AutoLog: append([]AutoDone{}, a.data.AutoLog...)}
+	s := State{Items: a.visible(), Tickets: []Ticket{}, PRs: []PullRequest{}, Errors: map[string]string{}, LastSync: a.data.LastSync, TicketsAt: a.data.TicketsAt, NextSync: a.next, Syncing: a.syncing, Reviews: maps.Clone(a.data.Reviews), AutoLog: append([]AutoDone{}, a.data.AutoLog...), Tasks: a.taskList()}
 	for _, name := range []string{"slack", "jira", "bitbucket", "github"} {
 		if d := a.data.BySource[name]; d != nil {
 			s.Tickets = append(s.Tickets, d.Tickets...)

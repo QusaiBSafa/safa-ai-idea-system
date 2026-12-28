@@ -9,8 +9,10 @@ import { Output } from "./Output";
 import { Reproduce } from "./Reproduce";
 import { Skills } from "./Skills";
 import { branchName, failedChecks, openTree, prFor, repoOf, standardSteps, withComments } from "./logic";
-import { openTerminal } from "./terminals";
-import { Action, Choice, Dialog, Icon, Terminals, usePoll, useSafa } from "./ui";
+import { tokens } from "./taskLogic";
+import { openTerminal, type Session as Terminal } from "./terminals";
+import { TokensPanel } from "./Usage";
+import { Action, Choice, Dialog, Icon, PanelButton, Terminals, usePoll, useSafa } from "./ui";
 
 type Tab = "work" | "changes" | "files" | "output" | "evals";
 const tabs: [Tab, string][] = [
@@ -22,7 +24,8 @@ const tabs: [Tab, string][] = [
 ];
 
 export function TicketScreen({ id }: { id: string }) {
-  const { state, trees, work, go, settings, saveWork, run, reloadTrees } = useSafa();
+  const { state, trees, work, go, settings, saveWork, run, reloadTrees, usage, shut } = useSafa();
+  const [terminal, setTerminal] = useState<Terminal>();
   const ticket = state.tickets.find((t) => t.key === id);
   const pr = prFor(state.prs, id);
   const linked = openTree(trees, id, work[id]);
@@ -109,8 +112,8 @@ export function TicketScreen({ id }: { id: string }) {
         {here && <TreeBar here={here} linked={linked} pick={setPath} close={() => setClosing(true)} />}
       </div>
       {closing && linked && <CloseDialog ticket={ticket} tree={linked} done={() => setClosing(false)} />}
-      <div className="bench" hidden={tab !== "work"}>
-        <Info ticket={ticket} />
+      <div className={`bench ${shut.left ? "no-left" : ""} ${shut.right ? "no-right" : ""}`} hidden={tab !== "work"}>
+        {shut.left ? <Strip panel="left" name="Ticket details" /> : <Info ticket={ticket} />}
         <section className="center" aria-label="Worktree and terminals">
           {!here && work[id]?.closed && <ClosedNotice ticket={id} />}
           {!here && (
@@ -128,7 +131,7 @@ export function TicketScreen({ id }: { id: string }) {
               }}
             />
           )}
-          <Terminals path={place} />
+          <Terminals path={place} onShow={setTerminal} />
           {here && failed > 0 && (
             <div className="errbar">
               <div>
@@ -142,9 +145,27 @@ export function TicketScreen({ id }: { id: string }) {
               </button>
             </div>
           )}
-          {here && !here.main && <Ship key={here.path} tree={here} ticket={ticket} pr={pr} seeChanges={() => setTab("changes")} />}
+          <TokensPanel
+            record={terminal?.record}
+            ai={sessions.find((s) => s.id === terminal?.record)?.ai || settings.ai}
+            all={
+              sessions.length > 1 && (
+                <div className="line">
+                  <span>
+                    All {sessions.length} sessions of this ticket: {tokens(usage?.tickets[id] ?? 0)}
+                  </span>
+                  <button type="button" className="link" onClick={() => setTab("evals")}>
+                    See all
+                  </button>
+                </div>
+              )
+            }
+          >
+            {here && !here.main && <Ship key={here.path} tree={here} ticket={ticket} pr={pr} seeChanges={() => setTab("changes")} />}
+          </TokensPanel>
         </section>
-        <section className="right">
+        {shut.right ? <Strip panel="right" name="Suggested workflow" /> : <section className="right" aria-label="Suggested workflow">
+          <PanelButton panel="right" />
           {pr && <PullPanel pr={pr} />}
           <Reproduce
             ticket={ticket}
@@ -155,8 +176,8 @@ export function TicketScreen({ id }: { id: string }) {
               setTab("output");
             }}
           />
-          <Workflow ticket={ticket} repo={here?.repo ?? repo} path={place} start={start} />
-        </section>
+          <Workflow ticket={ticket} repo={here?.repo ?? repo} path={place} start={start} sessions={sessions} />
+        </section>}
       </div>
       {here && tab === "changes" && (
         <Changes
@@ -178,6 +199,14 @@ export function TicketScreen({ id }: { id: string }) {
   );
 }
 
+/** What is left of a part of the screen that was collapsed. */
+const Strip = ({ panel, name }: { panel: "left" | "right"; name: string }) => (
+  <section className={`strip at-${panel}`} aria-label={name}>
+    <PanelButton panel={panel} />
+    <span>{name}</span>
+  </section>
+);
+
 function Info({ ticket }: { ticket: Ticket }) {
   const { run } = useSafa();
   const [detail, setDetail] = useState<TicketDetail>();
@@ -189,6 +218,7 @@ function Info({ ticket }: { ticket: Ticket }) {
   useEffect(load, [load]);
   return (
     <section className="info" aria-label="Ticket details">
+      <PanelButton panel="left" />
       {problem && <p>{problem}</p>}
       {!detail && !problem && <p className="quiet">Loading the ticket…</p>}
       {detail && (
@@ -518,8 +548,14 @@ function PullPanel({ pr }: { pr: PullRequest }) {
   );
 }
 
-function Workflow({ ticket, repo, path, start }: { ticket: Ticket; repo: string; path: string; start: (s: Step) => Promise<unknown> | void }) {
-  const { work, saveWork, run, settings } = useSafa();
+function Workflow({ ticket, repo, path, start, sessions }: { ticket: Ticket; repo: string; path: string; start: (s: Step) => Promise<unknown> | void; sessions: Session[] }) {
+  const { work, saveWork, run, settings, usage } = useSafa();
+  const used = (step: Step) => {
+    const own = sessions.filter((s) => s.name === step.name);
+    const sum = own.reduce((n, s) => n + (usage?.sessions[s.id]?.total ?? 0), 0);
+    if (!sum) return "";
+    return own.some((s) => s.running) ? `Running, ${tokens(sum)}` : `${tokens(sum)} tokens`;
+  };
   const steps = work[ticket.key]?.steps ?? standardSteps(ticket);
   const now = steps.findIndex((s) => !s.done);
   const [open, setOpen] = useState(now);
@@ -555,7 +591,7 @@ function Workflow({ ticket, repo, path, start }: { ticket: Ticket; repo: string;
             <button type="button" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}>
               <i>{s.done ? <Icon name="check" size={13} /> : i + 1}</i>
               {s.name}
-              <small>{s.done ? "Done" : open === i ? "Hide prompt" : "Show prompt"}</small>
+              <small className={used(s) ? "used" : ""}>{used(s) ? used(s) : s.done ? "Done" : open === i ? "Hide prompt" : "Show prompt"}</small>
             </button>
             {open === i && (
               <div>

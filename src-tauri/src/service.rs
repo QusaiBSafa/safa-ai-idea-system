@@ -16,7 +16,8 @@ use std::{
 type Pending = Arc<Mutex<HashMap<i64, mpsc::Sender<Result<Value, String>>>>>;
 
 pub struct Service {
-    stdin: Mutex<ChildStdin>,
+    /// None once Safa closes.
+    stdin: Mutex<Option<ChildStdin>>,
     child: Mutex<Child>,
     pending: Pending,
     next: AtomicI64,
@@ -53,7 +54,7 @@ impl Service {
             waiting.lock().unwrap().clear();
             on_event("problem", json!(STOPPED));
         });
-        Ok(Self { stdin: Mutex::new(stdin), child: Mutex::new(child), pending, next: AtomicI64::new(1) })
+        Ok(Self { stdin: Mutex::new(Some(stdin)), child: Mutex::new(child), pending, next: AtomicI64::new(1) })
     }
 
     pub fn call(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -61,7 +62,8 @@ impl Service {
         let (tx, rx) = mpsc::channel();
         self.pending.lock().unwrap().insert(id, tx);
         let line = format!("{}\n", json!({ "id": id, "method": method, "params": params }));
-        if self.stdin.lock().unwrap().write_all(line.as_bytes()).is_err() {
+        let sent = self.stdin.lock().unwrap().as_mut().is_some_and(|s| s.write_all(line.as_bytes()).is_ok());
+        if !sent {
             self.pending.lock().unwrap().remove(&id);
             return Err(STOPPED.into());
         }
@@ -75,7 +77,17 @@ impl Service {
         }
     }
 
+    /// The end of its input tells the service to stop what it started. It gets
+    /// two seconds for that.
     pub fn stop(&self) {
-        let _ = self.child.lock().unwrap().kill();
+        drop(self.stdin.lock().unwrap().take());
+        let mut child = self.child.lock().unwrap();
+        for _ in 0..40 {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = child.kill();
     }
 }

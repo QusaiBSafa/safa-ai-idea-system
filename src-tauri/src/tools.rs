@@ -68,6 +68,13 @@ pub struct Run<'a> {
     pub chrome: bool,
 }
 
+/// What the user talks about in the terminal of a task.
+pub struct Talk<'a> {
+    pub prompt: &'a str,
+    /// Goes on from a copy of this session, so that the old one stays as it is.
+    pub resume: Option<&'a str>,
+}
+
 fn additions(run: &Run) -> String {
     let out = run.output.display();
     if !run.reproduce {
@@ -123,6 +130,31 @@ pub fn step(ai: &str, tools: &BTreeMap<String, String>, prompt: &str, run: &Run)
     Ok(Launch { program, args })
 }
 
+/// How to open a terminal in which the user talks with the AI about a task.
+pub fn talk(ai: &str, tools: &BTreeMap<String, String>, talk: &Talk, run: &Run) -> Result<Launch, String> {
+    let mut launch = step(ai, tools, talk.prompt, run)?;
+    let at = if ai == "codex" { launch.args.len() - 1 } else { 0 };
+    let out = run.output.display();
+    let rules = format!(
+        "This is about one of my own tasks. Do not push, open pull requests or post messages. \
+         When I ask you to save something with this task, write it as a Markdown file in {out}."
+    );
+    if ai == "codex" {
+        launch.args[at] = format!("{}\n\n{rules}", talk.prompt.trim());
+        return Ok(launch);
+    }
+    launch.args[at] = talk.prompt.trim().into();
+    if let Some(id) = talk.resume {
+        uuid::Uuid::parse_str(id).map_err(|_| "That session is not known.".to_string())?;
+        if talk.prompt.trim().is_empty() {
+            launch.args.remove(at);
+        }
+        launch.args.extend(["--resume".into(), id.into(), "--fork-session".into()]);
+    }
+    launch.args.extend(["--append-system-prompt".into(), rules]);
+    Ok(launch)
+}
+
 pub fn login(ai: &str, tools: &BTreeMap<String, String>) -> Result<Launch, String> {
     let args = if ai == "codex" { vec!["login".into()] } else { vec!["auth".into(), "login".into()] };
     Ok(Launch { program: program(ai, tools)?, args })
@@ -158,6 +190,19 @@ mod tests {
         assert!(repro.args[0].contains("result.json") && !repro.args[0].contains("Commit your work"));
         assert_eq!(repro.args.last().unwrap(), "--chrome");
         assert_eq!(edit_rule(Path::new("C:\\Users\\q\\out")), "Edit(//c/Users/q/out/**)");
+    }
+
+    #[test]
+    fn a_talk_continues_from_a_copy() {
+        let id = "0b0e7a3e-0000-4000-8000-000000000001";
+        let new = talk("claude", &tools("/bin/claude"), &Talk { prompt: "Help me", resume: None }, &run()).unwrap();
+        assert!(new.args[0] == "Help me" && new.args[2].contains("git push") && new.args.last().unwrap().contains("in /data/out."));
+        let old = talk("claude", &tools("/bin/claude"), &Talk { prompt: "", resume: Some(id) }, &run()).unwrap();
+        assert_eq!(old.args[0], "--disallowedTools");
+        assert!(old.args.windows(3).any(|w| w == ["--resume", id, "--fork-session"]));
+        assert!(talk("claude", &tools("/bin/claude"), &Talk { prompt: "x", resume: Some("--continue") }, &run()).is_err());
+        let codex = talk("codex", &tools("/bin/codex"), &Talk { prompt: "Help me", resume: None }, &run()).unwrap();
+        assert!(codex.args.len() == 5 && codex.args[4].starts_with("Help me\n"));
     }
 
     #[test]

@@ -47,7 +47,7 @@ func (a *App) evaluate(ctx context.Context, cfg Config, dir, key string, s sessi
 	answer, err := a.askWith(ctx, cfg, evalPrompt(ticket, s), askOptions{
 		dir: dir, tools: "Read,Grep,Glob", model: "sonnet", effort: "medium", limit: 4 * time.Minute,
 		// The rules are in the prompt, to be judged by and not to be followed.
-		userSettingsOnly: true,
+		userSettingsOnly: true, name: "Evals",
 	})
 	if err != nil {
 		return nil, err

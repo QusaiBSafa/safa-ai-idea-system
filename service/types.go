@@ -151,4 +151,5 @@ type State struct {
 
 	Reviews map[string]*Review `json:"reviews"`
 	AutoLog []AutoDone         `json:"autoLog"`
+	Tasks   []Task             `json:"tasks"`
 }

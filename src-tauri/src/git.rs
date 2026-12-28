@@ -41,6 +41,8 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
 
 pub fn git_output(dir: &Path, args: &[&str]) -> Result<std::process::Output, String> {
     let mut cmd = Command::new("git");
+    // Safa looks often, and must not lock the index while the user or Claude commits.
+    cmd.env("GIT_OPTIONAL_LOCKS", "0");
     cmd.arg("-C").arg(dir).args(["-c", "core.quotepath=off"]).args(args).env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C");
     quiet(&mut cmd).output().map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => "Git was not found on this computer. Install it, then restart Safa.".to_string(),
@@ -270,6 +272,18 @@ mod tests {
         assert_eq!(worktrees(&repo).unwrap().len(), 2);
         // The branch is still there, so its worktree can come back.
         assert!(create_worktree(&repo, "PAY-1", "main", "feature/PAY-1-x").is_ok());
+    }
+
+    #[test]
+    fn looking_does_not_lock_the_index() {
+        let (_tmp, repo) = setup();
+        let index = repo.join(".git/index");
+        let before = fs::read(&index).unwrap();
+        // The same text with another time is what makes git refresh its index.
+        let file = fs::File::options().write(true).open(repo.join("a.txt")).unwrap();
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
+        assert_eq!(status(&repo, "main").unwrap().changed, 0);
+        assert!(before == fs::read(&index).unwrap(), "a commit at the same moment would fail");
     }
 
     #[test]

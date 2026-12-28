@@ -8,7 +8,7 @@ import { inOrder } from "./logic";
 
 // Terminals live here, outside React, so they keep running while the user
 // looks at another ticket.
-export type Session = { key: number; path: string; label: string; id?: number; ticket?: string; record?: string; closed?: boolean; term: Terminal; fit: FitAddon; el: HTMLDivElement };
+export type Session = { key: number; path: string; place: string; kind: string; label: string; id?: number; ticket?: string; record?: string; closed?: boolean; term: Terminal; fit: FitAddon; el: HTMLDivElement };
 
 let sessions: Session[] = [];
 let count = 0;
@@ -37,8 +37,18 @@ export function listenForExits() {
   });
 }
 
-/** `ticket` names the ticket of a step, so its documents are kept with it. */
-export async function openTerminal(kind: "shell" | "step" | "reproduce" | "login", path: string, label: string, prompt = "", ticket = ""): Promise<Session> {
+/**
+ * `ticket` names the ticket of a step, so its documents are kept with it.
+ * `place` is where the terminal is shown: its folder, or the task it is about.
+ */
+export async function openTerminal(
+  kind: "shell" | "step" | "reproduce" | "talk" | "login",
+  path: string,
+  label: string,
+  prompt = "",
+  ticket = "",
+  { place = path, resume }: { place?: string; resume?: string } = {},
+): Promise<Session> {
   const term = new Terminal({
     fontFamily: "'IBM Plex Mono', Consolas, monospace",
     fontSize: 13,
@@ -50,10 +60,10 @@ export async function openTerminal(kind: "shell" | "step" | "reproduce" | "login
   term.loadAddon(fit);
   const el = document.createElement("div");
   el.className = "term-host";
-  const session: Session = { key: ++count, path, label, term, fit, el };
+  const session: Session = { key: ++count, path, place, kind, label, term, fit, el };
   const output = new Channel<ArrayBuffer>();
   output.onmessage = (data) => term.write(new Uint8Array(data));
-  const opened = await invoke<{ id: number; session: string | null }>("term_open", { kind, path, prompt, ticket, name: label, cols: 100, rows: 30, output });
+  const opened = await invoke<{ id: number; session: string | null }>("term_open", { kind, path, prompt, ticket, name: label, resume, cols: 100, rows: 30, output });
   const { id } = opened;
   Object.assign(session, { id, ticket, record: opened.session ?? undefined });
   term.onData(inOrder((text) => invoke("term_write", { id, text })));

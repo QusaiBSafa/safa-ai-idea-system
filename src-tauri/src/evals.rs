@@ -285,7 +285,7 @@ mod tests {
         fs::write(tree.join("CLAUDE.md"), "Use tabs.\n").unwrap();
         git::git(&tree, &["add", "."]).unwrap();
         git::git(&tree, &["commit", "-q", "-m", "First"]).unwrap();
-        let (id, record) = sessions::create(&tmp.path().join("s"), "PAY-1", "Write the code", tree.to_str().unwrap(), "Add a limit").unwrap();
+        let (id, record) = sessions::create(&tmp.path().join("s"), "PAY-1", "Write the code", tree.to_str().unwrap(), "Add a limit", "claude").unwrap();
         fs::write(tree.join("limit.go"), "const Limit = 5\n").unwrap();
         fs::write(record.join("output/plan.md"), "# Plan\n").unwrap();
         let lines = [

@@ -7,7 +7,7 @@ import { Action, useSafa } from "./ui";
 const keyOf = (o: Item) => `${o.session}/${o.file}`;
 
 /** Everything that Claude made for this ticket. `first` is the session to open. */
-export function Output({ ticket, items, first }: { ticket: string; items: Item[]; first: string }) {
+export function Output({ ticket, items, first, jira = true }: { ticket: string; items: Item[]; first: string; jira?: boolean }) {
   const { run } = useSafa();
   const [picked, setPicked] = useState("");
   const [content, setContent] = useState<Record<string, { at: number; text: string }>>({});
@@ -59,7 +59,7 @@ export function Output({ ticket, items, first }: { ticket: string; items: Item[]
           <Action kind="small" onClick={() => run(() => api.openOutputFolder(ticket, current.session))}>
             Open folder
           </Action>
-          <Action
+          {jira && <Action
             kind="small"
             busy="Adding…"
             disabled={attached.includes(keyOf(current))}
@@ -71,7 +71,7 @@ export function Output({ ticket, items, first }: { ticket: string; items: Item[]
             }
           >
             {attached.includes(keyOf(current)) ? `Added to ${ticket}` : "Add to Jira ticket"}
-          </Action>
+          </Action>}
         </header>
         {current.kind === "shot" ? (
           <>

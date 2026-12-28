@@ -62,6 +62,61 @@ export type Review = {
   talk?: Turn[] | null;
 };
 export type ReviewOptions = { model: string; effort: string; show: string; prompt: string };
+export type Task = {
+  id: string;
+  kind: "task" | "note";
+  title: string;
+  text: string;
+  created: string;
+  done: boolean;
+  doneAt: string;
+  /** The next time. A time that is not set starts with "0001". */
+  at: string;
+  repeat: "never" | "day" | "weekday" | "week";
+  /** "claude" is the AI that the user chose, also when that is Codex. */
+  act: "remind" | "claude";
+  snooze: string;
+  /** The reminder that came and has no answer yet. */
+  due: string;
+  prompt: string;
+  folder: string;
+  may: "read" | "edit";
+  wait: boolean;
+  paused: boolean;
+  /** The time of a run that has not started, and the limit it waits for. */
+  pending: string;
+  until: string;
+  limit: string;
+  used: number;
+  /** Newest first. */
+  runs: TaskRun[];
+};
+export type TaskRun = {
+  start: string;
+  end: string;
+  status: "busy" | "ready" | "question" | "failed" | "moved";
+  head: string;
+  items: { title: string; detail: string }[];
+  question: { text: string; why: string; options: string[] } | null;
+  error: string;
+  seen: boolean;
+  tokens: number;
+  ai: string;
+  session: string;
+  path: string;
+  branch: string;
+};
+export type Limit = { name: string; used: number; resets: string };
+export type Account = { ai: string; plan: string; limits: Limit[]; at: string };
+export type SessionUse = { input: number; cache: number; output: number; total: number; memory: number };
+export type Usage = {
+  accounts: Account[];
+  today: number;
+  groups: { name: string; count: number; unit: string; tokens: number }[];
+  /** By the id of the session, and by the key of the ticket. */
+  sessions: Record<string, SessionUse>;
+  tickets: Record<string, number>;
+};
 export type State = {
   items: Item[];
   tickets: Ticket[];
@@ -73,6 +128,7 @@ export type State = {
   syncing: boolean;
   reviews: Record<string, Review>;
   autoLog: { number: number; title: string; result: string; at: string }[];
+  tasks: Task[];
 };
 export type Repo = { path: string; name: string; base: string; remote: string };
 export type Settings = {
@@ -144,6 +200,10 @@ export type Session = {
   /** There is something to evaluate. */
   ready: boolean;
   problems: Problem[];
+  ai: string;
+  path: string;
+  /** What the user asked last. */
+  about: string;
 };
 export type Fix = { why: string; file: string; old: string; new: string; note: string };
 export type Boot = {
@@ -153,6 +213,8 @@ export type Boot = {
   work: Record<string, Work>;
   state: State;
   problem: string | null;
+  /** The folder for tasks that belong to no project. */
+  tasksDir: string;
 };
 
 export const service = <T = unknown>(method: string, params: Record<string, unknown> = {}) => invoke<T>("service", { method, params });

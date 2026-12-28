@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import { api, type Check, type Fix, type Problem, type Session, type Worktree } from "./api";
 import { changeLines, checkNames, clock, evalChip, tellText } from "./logic";
+import { tokens } from "./taskLogic";
 import { useSessions } from "./terminals";
 import { Action, useSafa } from "./ui";
+import { SessionTokens } from "./Usage";
 
 const when = (at: number) => clock(new Date(at).toISOString());
 const results: Record<string, [string, string]> = { pass: ["Passed", "good"], partly: ["Partly", "wait"], fail: ["Failed", "bad"], none: ["Not judged", "plain"] };
 
 export function Evals({ ticket, tree, sessions, reload }: { ticket: string; tree: Worktree; sessions: Session[]; reload: () => void }) {
-  const { settings, run } = useSafa();
+  const { settings, run, usage } = useSafa();
+  const total = usage?.tickets[ticket] ?? 0;
   const [picked, setPicked] = useState("");
   // Starts at the newest evaluation, and stays there when a new session begins.
   const newest = (sessions.find((s) => s.eval) ?? sessions[0])?.id ?? "";
@@ -18,14 +21,23 @@ export function Evals({ ticket, tree, sessions, reload }: { ticket: string; tree
   return (
     <div className="pane">
       <section className="list" aria-label="Claude sessions">
+        {total > 0 && (
+          <p className="total">
+            <b>{tokens(total)} tokens</b> in {sessions.length} {sessions.length === 1 ? "session" : "sessions"} of this ticket
+          </p>
+        )}
         {sessions.map((s) => {
           const [text, tone] = evalChip(s);
           return (
             <button key={s.id} type="button" className="row-button plain" aria-pressed={s === current} onClick={() => setPicked(s.id)}>
-              <b>{s.name}</b>
+              <b className="with-tokens">
+                {s.name}
+                {usage?.sessions[s.id] && <span>{tokens(usage.sessions[s.id].total)}</span>}
+              </b>
               <span className="quiet">
                 <span className={`chip ${tone}`}>{text}</span>
                 <span>{when(s.startedAt)}</span>
+                {usage?.sessions[s.id] && <span className="end">tokens</span>}
               </span>
             </button>
           );
@@ -57,6 +69,7 @@ function Result({ ticket, tree, session, evaluate }: { ticket: string; tree: Wor
           Started at {when(session.startedAt)}.{found?.status === "ready" && ` Evaluated at ${when(found.at)}.`}
         </p>
       </div>
+      <SessionTokens session={session} />
       {found?.status === "busy" && <p>Claude is reading what this session did. This can take a few minutes.</p>}
       {found?.status === "failed" && (
         <>

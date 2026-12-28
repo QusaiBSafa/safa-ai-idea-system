@@ -99,7 +99,7 @@ func (a *App) talk(ctx context.Context, p PullRequest, r Review) (string, bool, 
 	defer at.remove()
 	o := ReviewOptions{Model: r.Model, Effort: r.Effort}.checked()
 	answer, err := a.askWith(ctx, cfg, talkPrompt(p, r, c, at.local), askOptions{
-		dir: at.dir, tools: at.tools, model: o.Model, effort: o.Effort, limit: talkLimit, userSettingsOnly: true,
+		dir: at.dir, tools: at.tools, model: o.Model, effort: o.Effort, limit: talkLimit, userSettingsOnly: true, name: "Reviews",
 	})
 	return answer, c.head != r.Head, err
 }
