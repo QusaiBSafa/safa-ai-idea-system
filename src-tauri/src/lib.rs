@@ -107,8 +107,8 @@ fn boot(safa: State<Safa>) -> Result<Boot, String> {
 }
 
 /// Requests that the window may send to the service as they are.
-const ALLOWED: [&str; 18] =
-    ["state", "sync", "tickets.refresh", "reproduce.prompt", "skills.suggest", "review.start", "review.post", "review.verdict", "review.clear", "item.done", "item.snooze", "item.reply", "item.draft", "ticket.get", "ticket.comment", "ticket.move", "workflow.suggest", "pr.create"];
+const ALLOWED: [&str; 19] =
+    ["state", "sync", "tickets.refresh", "reproduce.prompt", "skills.suggest", "review.start", "review.ask", "review.post", "review.verdict", "review.clear", "item.done", "item.snooze", "item.reply", "item.draft", "ticket.get", "ticket.comment", "ticket.move", "workflow.suggest", "pr.create"];
 
 #[tauri::command(async)]
 fn service(safa: State<Safa>, method: String, params: Value) -> Result<Value, String> {

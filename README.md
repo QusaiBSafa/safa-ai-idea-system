@@ -15,7 +15,7 @@ A desktop app for Linux, Windows and macOS that shows what needs you across Slac
 - **Skills:** lists the skills and commands of the repository and your own, each with a prompt for the ticket.
 - **Reproduce and output:** writes a prompt that reproduces a ticket's issue in the running app, and keeps the plans and screenshots that Claude makes. You can add them to the Jira ticket.
 - **Evals:** evaluates each Claude Code session that Safa starts, by itself, when the session ends or 5 minutes after Claude has finished. It checks whether Claude did what was asked, the tests pass, it stayed in scope, it followed your CLAUDE.md, and it ran without trouble. Each result has its reason and evidence. For a failed check or command, Safa can suggest a change to CLAUDE.md, a skill or settings so the next run goes better. You see it before it is saved.
-- **Reviews:** lists the pull requests that wait for your review, and reviews one when you press the button, as a summary or as comments that you choose and post. You approve or request changes yourself.
+- **Reviews:** lists the pull requests that wait for your review, and reviews one when you press the button, as a summary that you can ask questions about, or as comments that you choose and post. You approve or request changes yourself.
 - **Auto review:** off until you turn it on. It reviews pull requests that newly ask for your review, in the repositories you choose, and by default posts nothing. You can let it post comments, or also approve and request changes by rules that you set.
 - **Pull requests:** shows what will be pushed, then pushes and opens the pull request when you say so.
 

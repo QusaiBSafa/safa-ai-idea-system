@@ -47,6 +47,7 @@ if [ "$1" = "-p" ]; then
   case "$asked" in
     *"Suggest a workflow"*) echo '[{"name":"Plan the expiry warning","prompt":"Read keys.go for PAY-493."},{"name":"Send the email","prompt":"Write PAY-493."}]' ;;
     *"to reproduce the issue"*) echo 'Reproduce PAY-493 (Warn before an API key expires). Do not change any code.' ;;
+    *"My last question: Is it safe to merge?"*) echo 'Not yet. The map in keys.go, line 2 grows without a limit.' ;;
     *'"findings"'*) echo '{"summary":"Keeps the currency rates for an hour.","decision":"comment","findings":[{"severity":"serious","path":"keys.go","line":2,"comment":"The map is never emptied."}]}' ;;
     *"Evaluate a finished session"*)
       echo "$asked" > ${join(home, "evaluated.txt")}
@@ -282,6 +283,14 @@ try {
   // Review somebody else's pull request, post a comment and approve.
   await press("Reviews");
   await see("Cache currency rates for one hour");
+  // First as a summary in the terminal, with a question about it.
+  await press("Review", "section[aria-label='Pull request']");
+  await see("Suggested decision: comment", 30);
+  await type("Ask Claude about this summary", "Is it safe to merge?\uE007");
+  await see("grows without a limit", 30);
+  await shot("18-review-question");
+  assert.ok(!sent.some((s) => s.path.includes("/318/")), "a question posts nothing");
+  await press("Review again");
   await press("Change settings");
   await press("Comments for the pull request");
   await shot("18-reviews");
