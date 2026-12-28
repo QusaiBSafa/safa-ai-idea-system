@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Changed, type Found, type Worktree } from "./api";
 import { outline } from "./outline";
-import { Action, Icon, usePoll, useSafa } from "./ui";
+import { Action, Icon, usePoll, useSnow } from "./ui";
 
 export type Spot = { file: string; line: number };
 type Node = { name: string; path: string; folder: boolean; depth: number };
@@ -35,7 +35,7 @@ function rows(files: string[], open: Set<string>): Node[] {
 const foldersOf = (file: string) => file.split("/").slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join("/"));
 
 export function Files({ tree, changed, spot, setSpot }: { tree: Worktree; changed: Changed[]; spot: Spot; setSpot: (s: Spot) => void }) {
-  const { run } = useSafa();
+  const { run } = useSnow();
   const [files, setFiles] = useState<string[]>([]);
   const [open, setOpen] = useState(() => new Set(foldersOf(spot.file)));
   const [query, setQuery] = useState("");

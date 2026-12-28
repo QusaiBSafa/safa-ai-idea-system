@@ -41,11 +41,11 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
 
 pub fn git_output(dir: &Path, args: &[&str]) -> Result<std::process::Output, String> {
     let mut cmd = Command::new("git");
-    // Safa looks often, and must not lock the index while the user or Claude commits.
+    // Snow looks often, and must not lock the index while the user or Claude commits.
     cmd.env("GIT_OPTIONAL_LOCKS", "0");
     cmd.arg("-C").arg(dir).args(["-c", "core.quotepath=off"]).args(args).env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C");
     quiet(&mut cmd).output().map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => "Git was not found on this computer. Install it, then restart Safa.".to_string(),
+        std::io::ErrorKind::NotFound => "Git was not found on this computer. Install it, then restart Snow.".to_string(),
         _ => format!("Git did not start: {e}"),
     })
 }
@@ -97,7 +97,9 @@ pub fn worktrees(repo: &Path) -> Result<Vec<Worktree>, String> {
             continue;
         }
         // Folders that the service makes for a moment to review a pull request.
-        if Path::new(&field("worktree ")).file_name().is_some_and(|n| n.to_string_lossy().starts_with("safa-review-")) {
+        // Safa is what the app was called before.
+        let made = |n: &std::ffi::OsStr| ["snow-review-", "safa-review-"].iter().any(|p| n.to_string_lossy().starts_with(p));
+        if Path::new(&field("worktree ")).file_name().is_some_and(made) {
             continue;
         }
         list.push(Worktree {
@@ -204,7 +206,7 @@ pub fn unpushed_diff(dir: &Path, base: &str) -> Result<String, String> {
 pub fn push(dir: &Path, base: &str) -> Result<(), String> {
     let branch = git(dir, &["branch", "--show-current"])?;
     if branch.is_empty() || branch == base {
-        return Err(format!("Safa pushes ticket branches only, not {}.", if branch.is_empty() { "a detached commit" } else { base }));
+        return Err(format!("Snow pushes ticket branches only, not {}.", if branch.is_empty() { "a detached commit" } else { base }));
     }
     git(dir, &["push", "--set-upstream", "origin", &format!("refs/heads/{branch}:refs/heads/{branch}")]).map(drop)
 }
@@ -264,7 +266,7 @@ mod tests {
         assert!(create_worktree(&repo, "PAY-1", "main", "feature/PAY-1-x").unwrap_err().contains("already open"));
         let second = create_worktree(&repo, "PAY-1", "main", "feature/PAY-1-y").unwrap();
         assert!(second.path.ends_with("PAY-1-2"));
-        let review = repo.with_file_name("safa-review-1");
+        let review = repo.with_file_name("snow-review-1");
         git(&repo, &["worktree", "add", "-q", "--detach", review.to_str().unwrap()]).unwrap();
         assert_eq!(worktrees(&repo).unwrap().len(), 3, "a review folder is not listed");
         git(&repo, &["worktree", "remove", "--force", review.to_str().unwrap()]).unwrap();

@@ -7,7 +7,7 @@ export type Screen = { name: "catchup" } | { name: "tickets" } | { name: "ticket
 /** The parts of a screen that can be collapsed to make the terminal larger. */
 export type Panel = "left" | "right" | "tokens";
 
-export type Safa = Omit<Boot, "problem" | "state" | "work"> & {
+export type Snow = Omit<Boot, "problem" | "state" | "work"> & {
   state: State;
   work: Record<string, Work>;
   trees: Worktree[];
@@ -20,7 +20,7 @@ export type Safa = Omit<Boot, "problem" | "state" | "work"> & {
   announceClosed: (key: string) => void;
   saveWork: (key: string, change: Work) => void;
   saveSettings: (s: Settings) => void;
-  /** Missing until Safa has read it. */
+  /** Missing until Snow has read it. */
   usage?: Usage;
   shut: Record<Panel, boolean>;
   toggle: (p: Panel) => void;
@@ -29,8 +29,8 @@ export type Safa = Omit<Boot, "problem" | "state" | "work"> & {
   say: (text: string) => void;
 };
 
-export const SafaContext = createContext<Safa>(null!);
-export const useSafa = () => useContext(SafaContext);
+export const SnowContext = createContext<Snow>(null!);
+export const useSnow = () => useContext(SnowContext);
 
 const paths = {
   inbox: "M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5",
@@ -138,7 +138,7 @@ const panelNames: Record<Panel, string> = { left: "ticket details", right: "work
 
 /** Collapses or expands one part of the screen. */
 export function PanelButton({ panel }: { panel: Panel }) {
-  const { shut, toggle } = useSafa();
+  const { shut, toggle } = useSnow();
   const label = `${shut[panel] ? "Expand" : "Collapse"} ${panelNames[panel]}`;
   return (
     <button type="button" className="icon panel-button" aria-label={label} title={label} aria-expanded={!shut[panel]} onClick={() => toggle(panel)}>
@@ -154,7 +154,7 @@ export const Meter = ({ percent, tone = "" }: { percent: number; tone?: string }
 );
 
 export function Terminals({ path, place = path, empty, onShow }: { path: string; place?: string; empty?: string; onShow?: (s?: Session) => void }) {
-  const { run } = useSafa();
+  const { run } = useSnow();
   const all = useSessions();
   const mine = all.filter((s) => s.place === place);
   const [picked, setPicked] = useState<number>();

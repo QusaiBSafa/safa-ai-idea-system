@@ -3,20 +3,20 @@ import { api, type Check, type Fix, type Problem, type Session, type Worktree } 
 import { changeLines, checkNames, clock, evalChip, tellText } from "./logic";
 import { tokens } from "./taskLogic";
 import { useSessions } from "./terminals";
-import { Action, useSafa } from "./ui";
+import { Action, useSnow } from "./ui";
 import { SessionTokens } from "./Usage";
 
 const when = (at: number) => clock(new Date(at).toISOString());
 const results: Record<string, [string, string]> = { pass: ["Passed", "good"], partly: ["Partly", "wait"], fail: ["Failed", "bad"], none: ["Not judged", "plain"] };
 
 export function Evals({ ticket, tree, sessions, reload }: { ticket: string; tree: Worktree; sessions: Session[]; reload: () => void }) {
-  const { settings, run, usage } = useSafa();
+  const { settings, run, usage } = useSnow();
   const total = usage?.tickets[ticket] ?? 0;
   const [picked, setPicked] = useState("");
   // Starts at the newest evaluation, and stays there when a new session begins.
   const newest = (sessions.find((s) => s.eval) ?? sessions[0])?.id ?? "";
   useEffect(() => setPicked((p) => p || newest), [newest]);
-  if (settings.ai === "codex" && !sessions.length) return <div className="none">Safa evaluates Claude Code sessions only. Choose it in Connections.</div>;
+  if (settings.ai === "codex" && !sessions.length) return <div className="none">Snow evaluates Claude Code sessions only. Choose it in Connections.</div>;
   const current = sessions.find((s) => s.id === picked) ?? sessions[0];
   return (
     <div className="pane">
@@ -43,7 +43,7 @@ export function Evals({ ticket, tree, sessions, reload }: { ticket: string; tree
           );
         })}
         <p className="head quiet">
-          Claude evaluates each session when it ends, or 5 minutes after it has finished. Only sessions started from Safa are recorded, not a claude typed in a shell.
+          Claude evaluates each session when it ends, or 5 minutes after it has finished. Only sessions started from Snow are recorded, not a claude typed in a shell.
         </p>
       </section>
       <section className="view problem-view" aria-label="Evaluation">
@@ -83,7 +83,7 @@ function Result({ ticket, tree, session, evaluate }: { ticket: string; tree: Wor
             {session.running
               ? "This session is still running. Claude evaluates it when it ends."
               : session.ready
-                ? "This session was not evaluated, because Safa was closed when it ended."
+                ? "This session was not evaluated, because Snow was closed when it ended."
                 : "This session has no record that Claude can evaluate."}
           </p>
           {!session.running && session.ready && <div className="line">{button("Evaluate now")}</div>}
@@ -156,7 +156,7 @@ function ProblemRow({ problem, ...rest }: { problem: Problem; ticket: string; tr
 
 /** Suggests a change that stops this from happening again, or tells the session about it. */
 function Improve({ ticket, tree, session, id, log }: { ticket: string; tree: Worktree; session: Session; id: string; log: string }) {
-  const { work, saveWork, run } = useSafa();
+  const { work, saveWork, run } = useSnow();
   const terminals = useSessions();
   const [fix, setFix] = useState<Fix>();
   const [editing, setEditing] = useState(false);

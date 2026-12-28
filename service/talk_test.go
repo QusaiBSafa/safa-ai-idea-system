@@ -76,7 +76,7 @@ func TestQuestionsAboutAReview(t *testing.T) {
 		t.Errorf("%+v", talk)
 	}
 
-	// Closing Safa ends the wait.
+	// Closing Snow ends the wait.
 	if _, _, err := a.startTalk(bbID, "Still there?"); err != nil {
 		t.Fatal(err)
 	}

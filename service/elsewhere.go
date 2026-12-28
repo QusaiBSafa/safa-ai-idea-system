@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Bitbucket has no list of the pull requests that wait for you, so Safa asks
+// Bitbucket has no list of the pull requests that wait for you, so Snow asks
 // each repository that had activity lately.
 const (
 	activeFor    = 90 * 24 * time.Hour
@@ -98,7 +98,7 @@ type repoList struct {
 	err  error
 }
 
-// elsewhere asks the repositories that are not added in Safa, a few at a time.
+// elsewhere asks the repositories that are not added in Snow, a few at a time.
 // Only those with a pull request for you, or an error, are returned.
 func (b *bitbucket) elsewhere(ctx context.Context, added map[string]bool, now time.Time) ([]repoList, error) {
 	names, err := b.repos(ctx, now)

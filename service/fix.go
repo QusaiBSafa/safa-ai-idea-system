@@ -38,7 +38,7 @@ func fixPrompt(failure, global string, skills []Skill) string {
 }
 
 func parseFix(answer string) (*Fix, error) {
-	bad := errors.New("Claude did not suggest a change that Safa can show. Try again.")
+	bad := errors.New("Claude did not suggest a change that Snow can show. Try again.")
 	from, to := strings.Index(answer, "{"), strings.LastIndex(answer, "}")
 	if from < 0 || to < from {
 		return nil, bad

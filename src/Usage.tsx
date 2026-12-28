@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Session, SessionUse } from "./api";
 import { accountName, accountOf, aiName, fullLimit, isSet, limitView, timeText, tokens } from "./taskLogic";
-import { Icon, Meter, PanelButton, useSafa } from "./ui";
+import { Icon, Meter, PanelButton, useSnow } from "./ui";
 
-/** The account that Safa uses, along the bottom of every screen. */
+/** The account that Snow uses, along the bottom of every screen. */
 export function UsageBar() {
-  const { usage, settings } = useSafa();
+  const { usage, settings } = useSnow();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -43,7 +43,7 @@ export function UsageBar() {
         })}
         {!limits.length && <span className="quiet">{byKey ? "You pay by use, so there is no limit to show." : `The limits appear after the next answer from ${aiName(settings.ai)}.`}</span>}
         <span className="end">
-          {tokens(usage?.today ?? 0)} tokens in Safa today
+          {tokens(usage?.today ?? 0)} tokens in Snow today
           <Icon name="up" size={14} />
         </span>
       </button>
@@ -52,7 +52,7 @@ export function UsageBar() {
 }
 
 function Accounts({ close }: { close: () => void }) {
-  const { usage, settings, tools, switchAI } = useSafa();
+  const { usage, settings, tools, switchAI } = useSnow();
   const account = accountOf(usage, settings.ai);
   return (
     <section className="accounts" aria-label="Account usage">
@@ -73,7 +73,7 @@ function Accounts({ close }: { close: () => void }) {
               <span className="quiet">{byKey ? "API key" : a?.plan}</span>
               <span className="end">
                 {used ? (
-                  <span className="chip busy">Safa uses this</span>
+                  <span className="chip busy">Snow uses this</span>
                 ) : tools.includes(ai) ? (
                   <button type="button" className="btn small" onClick={() => switchAI(ai)}>
                     Use this one
@@ -97,14 +97,14 @@ function Accounts({ close }: { close: () => void }) {
                 );
               })}
             {(byKey || !a?.limits.length) && (
-              <p className="quiet">{byKey ? "You pay by use, so there is no limit to show." : `Safa learns the limits from the answers of ${aiName(ai)}. There was none yet.`}</p>
+              <p className="quiet">{byKey ? "You pay by use, so there is no limit to show." : `Snow learns the limits from the answers of ${aiName(ai)}. There was none yet.`}</p>
             )}
           </div>
         );
       })}
       <div className="today">
         <h3>
-          Tokens used in Safa today <span>{tokens(usage?.today ?? 0)}</span>
+          Tokens used in Snow today <span>{tokens(usage?.today ?? 0)}</span>
         </h3>
         <ul>
           {usage?.groups.map((g) => (
@@ -118,7 +118,7 @@ function Accounts({ close }: { close: () => void }) {
         </ul>
       </div>
       <p className="quiet small">
-        {account && isSet(account.at) && `Updated at ${timeText(new Date(account.at))}. `}The limits also count what you use outside Safa.
+        {account && isSet(account.at) && `Updated at ${timeText(new Date(account.at))}. `}The limits also count what you use outside Snow.
       </p>
     </section>
   );
@@ -136,7 +136,7 @@ const nothing: SessionUse = { input: 0, cache: 0, output: 0, total: 0, memory: 0
  * plain shell, and then only `children` are shown, which come below.
  */
 export function TokensPanel({ record, ai, all, children }: { record?: string; ai: string; all?: ReactNode; children?: ReactNode }) {
-  const { usage, shut } = useSafa();
+  const { usage, shut } = useSnow();
   if (!record) return children;
   const u = usage?.sessions[record] ?? nothing;
   if (shut.tokens)
@@ -178,7 +178,7 @@ export function TokensPanel({ record, ai, all, children }: { record?: string; ai
 
 /** The tokens of one session, in Evals. */
 export function SessionTokens({ session }: { session: Session }) {
-  const u = useSafa().usage?.sessions[session.id];
+  const u = useSnow().usage?.sessions[session.id];
   if (!u) return null;
   const list: [string, number][] = [[session.running ? "Total so far" : "Total", u.total], ...parts(u, session.ai)];
   return (

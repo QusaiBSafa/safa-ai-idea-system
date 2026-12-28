@@ -17,8 +17,8 @@ type claudeWindow struct {
 	Resets int64   `json:"resets_at"`
 }
 
-// status runs as "safad status <folder>", as the status line of a session that
-// Safa started. It notes how full the session and the plan are, and then shows
+// status runs as "snowd status <folder>", as the status line of a session that
+// Snow started. It notes how full the session and the plan are, and then shows
 // the user's own status line, if there is one. It never fails.
 func status(in io.Reader, out io.Writer, dir string, now time.Time) {
 	defer func() { recover() }()
@@ -80,7 +80,7 @@ func status(in io.Reader, out io.Writer, dir string, now time.Time) {
 	cmd.Run()
 }
 
-// ownStatusLine finds the status line that Claude Code would show without Safa.
+// ownStatusLine finds the status line that Claude Code would show without Snow.
 func ownStatusLine(project string) string {
 	files := []string{filepath.Join(claudeDir(), "settings.json")}
 	if project != "" {

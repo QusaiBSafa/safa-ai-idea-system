@@ -51,7 +51,7 @@ pub struct Runner {
     busy: Mutex<BTreeSet<String>>,
     /// Held during an evaluation, so that they run one after another.
     turn: Mutex<()>,
-    /// Safa is closing, so no new evaluation may start.
+    /// Snow is closing, so no new evaluation may start.
     pub closing: AtomicBool,
 }
 
@@ -66,7 +66,7 @@ pub fn read(dir: &Path) -> Option<Eval> {
     serde_json::from_slice(&fs::read(file(dir)).ok()?).ok()
 }
 
-/// Run at start: an evaluation that Safa's end cut off counts as not made.
+/// Run at start: an evaluation that Snow's end cut off counts as not made.
 pub fn tidy(dir: &Path) {
     if read(dir).is_some_and(|e| e.status == "busy") {
         let _ = fs::remove_file(file(dir));
@@ -83,7 +83,7 @@ pub fn ready(meta: &Meta, all: &[Event]) -> bool {
     !meta.prompt.is_empty() && all.iter().any(|e| !["SessionEnd", "UserPromptSubmit"].contains(&e.event.as_str()))
 }
 
-/// Whether Safa should evaluate this session now, without being asked.
+/// Whether Snow should evaluate this session now, without being asked.
 fn due(meta: &Meta, all: &[Event], eval: Option<&Eval>, now: u64) -> bool {
     let done = meta.ended_at.is_some() || all.last().is_some_and(|e| ["Stop", "StopFailure"].contains(&e.event.as_str()) && now.saturating_sub(e.at) >= QUIET_MS);
     done && ready(meta, all) && eval.is_none_or(|e| e.status != "busy" && e.events != count(all))
@@ -170,13 +170,13 @@ fn documents(record: &Path) -> String {
 /// Everything that Claude needs to judge a session.
 fn facts(meta: &Meta, record: &Path, all: &[Event], claude: &Path) -> Value {
     let dir = Path::new(&meta.path);
-    // Claude Code reports the first prompt too, with what Safa added to it.
+    // Claude Code reports the first prompt too, with what Snow added to it.
     let start: String = meta.prompt.chars().take(100).collect();
     let later = all.iter().filter(|e| e.event == "UserPromptSubmit" && !e.text.starts_with(&start)).map(|e| e.text.clone());
     let mut asked: Vec<String> = later.collect();
     asked = asked.split_off(asked.len().saturating_sub(20));
     asked.insert(0, meta.prompt.clone());
-    let (changes, long) = files::since(dir, &meta.point, &meta.before).unwrap_or_else(|_| ("Safa could not read what changed.".into(), true));
+    let (changes, long) = files::since(dir, &meta.point, &meta.before).unwrap_or_else(|_| ("Snow could not read what changed.".into(), true));
     json!({
         "step": meta.name, "asked": asked, "commands": commands(all), "changes": changes, "cut": long,
         "documents": documents(record), "rules": rules(dir, claude),
@@ -209,7 +209,7 @@ impl Runner {
             return Ok(());
         }
         if !ready(&meta, &all) {
-            return Err("Safa has no record of what Claude did in this session, so there is nothing to evaluate.".into());
+            return Err("Snow has no record of what Claude did in this session, so there is nothing to evaluate.".into());
         }
         if !self.busy.lock().unwrap().insert(meta.id.clone()) {
             return Ok(());
@@ -319,6 +319,6 @@ mod tests {
         runner.evaluate(&record, tmp.path(), true, |_| Err("no answer".into())).unwrap();
         assert_eq!(read(&record).unwrap().error, "no answer");
         runner.closing.store(true, Ordering::Relaxed);
-        runner.evaluate(&record, tmp.path(), true, |_| panic!("Safa is closing")).unwrap();
+        runner.evaluate(&record, tmp.path(), true, |_| panic!("Snow is closing")).unwrap();
     }
 }

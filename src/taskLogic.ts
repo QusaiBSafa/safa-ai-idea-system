@@ -196,7 +196,7 @@ export function formProblem(f: Form, now: Date): string {
   return "";
 }
 
-/** What Safa will do, in words. */
+/** What Snow will do, in words. */
 export function formSummary(f: Form, ai: string, now: Date): string {
   const at = formTime(f, now);
   if (!at || formProblem(f, now) === "This time has passed. Choose a later one.") return "";
@@ -206,8 +206,8 @@ export function formSummary(f: Form, ai: string, now: Date): string {
   const on = lower(["Today", "Tomorrow"].includes(day) || day.startsWith("Next ") ? day : `on ${day}`);
   const when = every ? lower(every) : `${on} at ${timeText(at)}`;
   const name = aiName(ai);
-  if (f.act !== "claude") return `Safa reminds you ${when}.`;
-  return `${name} does this ${when}.${every ? ` The first run is ${on}.` : ""} If Safa is closed then, it runs when you next open Safa. ${name} never pushes code or posts messages by itself.`;
+  if (f.act !== "claude") return `Snow reminds you ${when}.`;
+  return `${name} does this ${when}.${every ? ` The first run is ${on}.` : ""} If Snow is closed then, it runs when you next open Snow. ${name} never pushes code or posts messages by itself.`;
 }
 
 export const folderName = (repos: Repo[], path: string) => repos.find((r) => r.path === path)?.name ?? (path ? path.split(/[\\/]/).at(-1)! : "No project folder");

@@ -7,7 +7,7 @@ import {
   type Filter, type Form,
 } from "./taskLogic";
 import { openTerminal, useSessions, type Session as Terminal } from "./terminals";
-import { Action, Choice, Dialog, Icon, Terminals, usePoll, useSafa } from "./ui";
+import { Action, Choice, Dialog, Icon, Terminals, usePoll, useSnow } from "./ui";
 import { TokensPanel } from "./Usage";
 
 type View = { name: "detail" } | { name: "talk"; folder: string } | { name: "form"; form: Form };
@@ -20,11 +20,11 @@ const tomorrow = () => {
 
 /** The answers to a reminder, here and in the message that pops up. */
 export function useReminder() {
-  const { run, say } = useSafa();
+  const { run, say } = useSnow();
   const snooze = (t: Task, until: Date) =>
     run(async () => {
       await service("task.snooze", { id: t.id, until: until.toISOString() });
-      say(`Safa reminds you again ${lower(whenText(until.toISOString())).replace(/^today,/, "at").replace(/,/, " at")}.`);
+      say(`Snow reminds you again ${lower(whenText(until.toISOString())).replace(/^today,/, "at").replace(/,/, " at")}.`);
     });
   return {
     done: (t: Task) =>
@@ -38,7 +38,7 @@ export function useReminder() {
 }
 
 export function Tasks({ first }: { first?: string }) {
-  const { state, settings } = useSafa();
+  const { state, settings } = useSnow();
   const ai = settings.ai;
   const tasks = state.tasks;
   const [filter, setFilter] = useState<Filter>("all");
@@ -152,7 +152,7 @@ function Welcome({ ai, children }: { ai: string; children: React.ReactNode }) {
 
 /** Shown while the plan has nothing left, because scheduled tasks wait then. */
 function LimitBanner() {
-  const { usage, settings, tools, state, switchAI } = useSafa();
+  const { usage, settings, tools, state, switchAI } = useSnow();
   const full = settings.aiAuth === "key" ? undefined : fullLimit(accountOf(usage, settings.ai));
   if (!full) return null;
   const other = settings.ai === "codex" ? "claude" : "codex";
@@ -177,7 +177,7 @@ function LimitBanner() {
 }
 
 function Row({ task: t, on, pick }: { task: Task; on: boolean; pick: () => void }) {
-  const { settings, run } = useSafa();
+  const { settings, run } = useSnow();
   const chip = chipOf(t, settings.ai);
   return (
     <div className={`task-row ${t.done ? "done" : ""} ${on ? "on" : ""}`}>
@@ -202,7 +202,7 @@ function Row({ task: t, on, pick }: { task: Task; on: boolean; pick: () => void 
 }
 
 function Detail({ task: t, form, talk, gone }: { task: Task; form: (mode: "edit" | "schedule") => void; talk: (folder: string) => void; gone: () => void }) {
-  const { settings, state, tasksDir, run, go } = useSafa();
+  const { settings, state, tasksDir, run, go } = useSnow();
   const remind = useReminder();
   const live = useSessions().find((s) => s.place === placeOf(t) && s.kind === "talk" && !s.closed);
   const [talks, setTalks] = useState<Session[]>([]);
@@ -304,7 +304,7 @@ function Detail({ task: t, form, talk, gone }: { task: Task; form: (mode: "edit"
       {status === "busy" && (
         <div className="box busy" role="status">
           <b>{aiName(last.ai)} is working on this</b>
-          <p>Safa tells you when the result is ready.</p>
+          <p>Snow tells you when the result is ready.</p>
         </div>
       )}
       {status === "queued" && (
@@ -497,7 +497,7 @@ function Detail({ task: t, form, talk, gone }: { task: Task; form: (mode: "edit"
 }
 
 function TalkMeta({ session }: { session: Session }) {
-  const used = useSafa().usage?.sessions[session.id];
+  const used = useSnow().usage?.sessions[session.id];
   return (
     <small>
       {whenText(new Date(session.startedAt).toISOString())}
@@ -507,7 +507,7 @@ function TalkMeta({ session }: { session: Session }) {
 }
 
 function Ask({ task: t, run: r, terminal }: { task: Task; run: TaskRun; terminal: () => unknown }) {
-  const { run } = useSafa();
+  const { run } = useSnow();
   const [own, setOwn] = useState("");
   const q = r.question!;
   const answer = (text: string) => run(() => service("task.answer", { id: t.id, text }));
@@ -550,7 +550,7 @@ function Ask({ task: t, run: r, terminal }: { task: Task; run: TaskRun; terminal
 }
 
 function Talk({ task: t, folder, back }: { task: Task; folder: string; back: () => void }) {
-  const { settings, tasksDir, trees, run } = useSafa();
+  const { settings, tasksDir, trees, run } = useSnow();
   const [path, setPath] = useState(folder);
   const [shown, setShown] = useState<Terminal>();
   const name = aiName(settings.ai);
@@ -606,7 +606,7 @@ function Talk({ task: t, folder, back }: { task: Task; folder: string; back: () 
 }
 
 function TaskForm({ start, close }: { start: Form; close: (id?: string) => void }) {
-  const { settings, run } = useSafa();
+  const { settings, run } = useSnow();
   const [f, setForm] = useState(start);
   const [now, setNow] = useState(() => new Date());
   usePoll(() => setNow(new Date()), 30, []);
@@ -690,14 +690,14 @@ function TaskForm({ start, close }: { start: Form; close: (id?: string) => void 
             <input type="radio" name="act" checked={!byAI} onChange={() => set({ act: "remind" })} />
             <span>
               <b>Remind me</b>
-              <small>Safa shows a reminder, and you do the rest.</small>
+              <small>Snow shows a reminder, and you do the rest.</small>
             </span>
           </label>
           <label className="radio">
             <input type="radio" name="act" checked={byAI} onChange={() => setForm(letAI)} />
             <span>
               <b>Let {name} do it</b>
-              <small>{name} works on it by itself, and Safa shows you the result.</small>
+              <small>{name} works on it by itself, and Snow shows you the result.</small>
             </span>
           </label>
         </fieldset>
@@ -757,7 +757,7 @@ function TaskForm({ start, close }: { start: Form; close: (id?: string) => void 
 
 /** The newest reminder that has no answer yet, on top of any screen. */
 export function ReminderPopup({ open }: { open?: string }) {
-  const { state, go } = useSafa();
+  const { state, go } = useSnow();
   const remind = useReminder();
   const [hidden, setHidden] = useState<string[]>([]);
   const keyOf = (t: Task) => t.id + t.due;

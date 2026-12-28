@@ -26,7 +26,7 @@ export function clock(iso: string, now = new Date()): string {
 
 export function checkText(lastSync: string, nextSync: string): string {
   const last = never(lastSync) ? "Not checked yet." : `Checked at ${clock(lastSync)}.`;
-  const next = never(nextSync) ? "Safa checks when you press Check now." : Date.parse(nextSync) <= Date.now() ? "" : `Next check at ${clock(nextSync)}.`;
+  const next = never(nextSync) ? "Snow checks when you press Check now." : Date.parse(nextSync) <= Date.now() ? "" : `Next check at ${clock(nextSync)}.`;
   return `${last} ${next}`.trim();
 }
 

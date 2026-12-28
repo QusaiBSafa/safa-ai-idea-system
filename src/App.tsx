@@ -12,19 +12,19 @@ import { ReminderPopup, Tasks } from "./Tasks";
 import { listenForExits, useSessions } from "./terminals";
 import { TicketScreen } from "./TicketScreen";
 import { Tickets } from "./Tickets";
-import { Icon, SafaContext, usePoll, useSafa, type Panel, type Safa, type Screen } from "./ui";
+import { Icon, SnowContext, usePoll, useSnow, type Panel, type Snow, type Screen } from "./ui";
 import { UsageBar } from "./Usage";
 
-/** Small choices of the window, kept on this computer. */
+/** Small choices of the window, kept on this computer. The app was called Safa before. */
 const kept = {
   read<T>(name: string, other: T): T {
     try {
-      return JSON.parse(localStorage.getItem(`safa.${name}`) ?? "null") ?? other;
+      return JSON.parse(localStorage.getItem(`snow.${name}`) ?? localStorage.getItem(`safa.${name}`) ?? "null") ?? other;
     } catch {
       return other;
     }
   },
-  write: (name: string, value: unknown) => localStorage.setItem(`safa.${name}`, JSON.stringify(value)),
+  write: (name: string, value: unknown) => localStorage.setItem(`snow.${name}`, JSON.stringify(value)),
 };
 
 export function App() {
@@ -101,7 +101,7 @@ export function App() {
       kept.write("back", null);
       if (boot.settings.ai === back.ai) return;
       change.current({ ...boot.settings, ai: back.ai });
-      say(`The limit was reset, so Safa uses ${accountName(back.ai)} again.`);
+      say(`The limit was reset, so Snow uses ${accountName(back.ai)} again.`);
     },
     20,
     [boot],
@@ -115,9 +115,9 @@ export function App() {
       </button>
     </div>
   );
-  if (!boot || !state) return notice || <p className="loading">Opening Safa…</p>;
+  if (!boot || !state) return notice || <p className="loading">Opening Snow…</p>;
 
-  const safa: Safa = {
+  const snow: Snow = {
     ...boot,
     state,
     work,
@@ -146,14 +146,14 @@ export function App() {
       kept.write("shut", next);
     },
     switchAI: (ai, until) => {
-      safa.saveSettings({ ...boot.settings, ai });
+      snow.saveSettings({ ...boot.settings, ai });
       if (until) kept.write("back", { ai: boot.settings.ai, at: until });
     },
     say,
   };
-  change.current = safa.saveSettings;
+  change.current = snow.saveSettings;
   return (
-    <SafaContext value={safa}>
+    <SnowContext value={snow}>
       {screen.name === "connect" ? (
         <Connect />
       ) : (
@@ -185,12 +185,12 @@ export function App() {
       )}
       {toast && screen.name !== "connect" && <ClosedToast ticket={toast} dismiss={() => setToast("")} />}
       {notice}
-    </SafaContext>
+    </SnowContext>
   );
 }
 
 function Sidebar({ screen }: { screen: Screen }) {
-  const { state, trees, work, go, connected, settings, tools, usage } = useSafa();
+  const { state, trees, work, go, connected, settings, tools, usage } = useSnow();
   const [closing, setClosing] = useState<string>();
   const sessions = useSessions();
   const open = state.tickets.flatMap((t) => {
@@ -206,7 +206,7 @@ function Sidebar({ screen }: { screen: Screen }) {
   const broken = Object.keys(state.errors).length;
   return (
     <aside className="side">
-      <div className="word">Safa</div>
+      <div className="word">Snow</div>
       <nav aria-label="Main">
         <button type="button" aria-current={screen.name === "catchup" ? "page" : undefined} onClick={() => go({ name: "catchup" })}>
           <Icon name="inbox" size={18} />

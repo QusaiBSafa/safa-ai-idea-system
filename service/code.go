@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// codeHost is the part of Bitbucket and GitHub that Safa needs.
+// codeHost is the part of Bitbucket and GitHub that Snow needs.
 type codeHost interface {
 	whoami(ctx context.Context) (string, error)
 	pulls(ctx context.Context, repo string) ([]PullRequest, error)

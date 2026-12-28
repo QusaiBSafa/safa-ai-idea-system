@@ -28,7 +28,7 @@ struct Front {
     hidden: bool,
 }
 
-/// Reads the few fields Safa needs from the YAML at the top of a Markdown file.
+/// Reads the few fields Snow needs from the YAML at the top of a Markdown file.
 fn front(text: &str) -> Front {
     let mut out = Front::default();
     let text = text.trim_start_matches('\u{feff}');

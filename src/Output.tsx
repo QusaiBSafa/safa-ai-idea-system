@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import { api, type Output as Item } from "./api";
 import { clock } from "./logic";
-import { Action, useSafa } from "./ui";
+import { Action, useSnow } from "./ui";
 
 const keyOf = (o: Item) => `${o.session}/${o.file}`;
 
 /** Everything that Claude made for this ticket. `first` is the session to open. */
 export function Output({ ticket, items, first, jira = true }: { ticket: string; items: Item[]; first: string; jira?: boolean }) {
-  const { run } = useSafa();
+  const { run } = useSnow();
   const [picked, setPicked] = useState("");
   const [content, setContent] = useState<Record<string, { at: number; text: string }>>({});
   const [attached, setAttached] = useState<string[]>([]);

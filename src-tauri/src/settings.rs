@@ -118,29 +118,57 @@ pub struct Repo {
     pub remote: String,
 }
 
-/// The services whose tokens Safa keeps.
+/// The services whose tokens Snow keeps.
 pub const SERVICES: [&str; 5] = ["slack", "jira", "bitbucket", "github", "ai"];
 
-fn entry(service: &str) -> Result<keyring::Entry, String> {
+const APP: &str = "Snow";
+/// What the app was called before. Its tokens are used until Snow has its own.
+const OLD_APP: &str = "Safa";
+
+fn entry(app: &str, service: &str) -> Result<keyring::Entry, String> {
     if !SERVICES.contains(&service) {
         return Err("Unknown service.".into());
     }
-    keyring::Entry::new("Safa", service).map_err(keychain_problem)
+    keyring::Entry::new(app, service).map_err(keychain_problem)
 }
 
 fn keychain_problem(e: keyring::Error) -> String {
-    format!("Safa could not use this computer's keychain: {e}")
+    format!("Snow could not use this computer's keychain: {e}")
 }
 
 pub fn save_secret(service: &str, secret: &str) -> Result<(), String> {
-    entry(service)?.set_password(secret).map_err(keychain_problem)
+    entry(APP, service)?.set_password(secret).map_err(keychain_problem)
 }
 
+/// Also deletes the token of Safa, or it would come back at the next start.
 pub fn delete_secret(service: &str) -> Result<(), String> {
-    match entry(service)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+    for app in [OLD_APP, APP] {
+        match entry(app, service)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(e) => return Err(keychain_problem(e)),
+        }
+    }
+    Ok(())
+}
+
+fn read_secret(app: &str, service: &str) -> Result<Option<String>, String> {
+    match entry(app, service)?.get_password() {
+        Ok(s) => Ok(Some(s)),
+        Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => Err(keychain_problem(e)),
     }
+}
+
+/// Reads a token, and brings it over from Safa if Snow does not have it yet.
+fn find_secret(service: &str) -> Result<Option<String>, String> {
+    if let Some(s) = read_secret(APP, service)? {
+        return Ok(Some(s));
+    }
+    let old = read_secret(OLD_APP, service)?;
+    if let Some(s) = &old {
+        save_secret(service, s)?;
+    }
+    Ok(old)
 }
 
 /// Reads every saved token. The second part says what went wrong, if anything.
@@ -148,11 +176,7 @@ pub fn read_secrets() -> (BTreeMap<String, String>, Option<String>) {
     let mut found = BTreeMap::new();
     let mut problem = None;
     for service in SERVICES {
-        match entry(service).and_then(|e| match e.get_password() {
-            Ok(s) => Ok(Some(s)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(keychain_problem(e)),
-        }) {
+        match find_secret(service) {
             Ok(Some(s)) => drop(found.insert(service.to_string(), s)),
             Ok(None) => {}
             Err(e) => problem = Some(e),
@@ -174,10 +198,10 @@ pub fn store<T: Serialize>(file: &Path, value: &T) -> Result<(), String> {
         fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
         fs::rename(tmp, file)
     };
-    write().map_err(|e| format!("Safa could not save {}: {e}", file.display()))
+    write().map_err(|e| format!("Snow could not save {}: {e}", file.display()))
 }
 
-/// What Safa remembers for each ticket: its workflow and its worktree.
+/// What Snow remembers for each ticket: its workflow and its worktree.
 pub type Work = BTreeMap<String, Value>;
 
 #[cfg(test)]

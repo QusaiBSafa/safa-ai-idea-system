@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Safa",
+  "productName": "Snow",
   "version": "0.2.0",
-  "identifier": "io.github.qusaibsafa.safa",
+  "identifier": "io.github.qusaibsafa.snow",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Safa", "width": 1440, "height": 900, "minWidth": 900, "minHeight": 600 }],
+    "windows": [{ "title": "Snow", "width": 1440, "height": 900, "minWidth": 900, "minHeight": 600 }],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
     }
@@ -19,7 +19,7 @@
     "active": true,
     "targets": ["deb", "appimage", "msi", "nsis", "dmg", "app"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "externalBin": ["binaries/safad"],
+    "externalBin": ["binaries/snowd"],
     "macOS": { "signingIdentity": "-" },
     "category": "DeveloperTool",
     "shortDescription": "See what needs you, and ship each ticket"

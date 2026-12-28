@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { service, type Item } from "./api";
 import { ago, checkText, clock, headline } from "./logic";
-import { Action, Choice, Icon, useSafa } from "./ui";
+import { Action, Choice, Icon, useSnow } from "./ui";
 import { api } from "./api";
 
 export const scheduleOptions: ["hourly" | "daily" | "manual", string][] = [
@@ -19,7 +19,7 @@ const groups: [Item["group"], string][] = [
 const names = { slack: "Slack", jira: "Jira", bitbucket: "Bitbucket", github: "GitHub" };
 
 export function CatchUp() {
-  const { state, settings, saveSettings, run } = useSafa();
+  const { state, settings, saveSettings, run } = useSnow();
   const [picked, setPicked] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const ordered = groups.flatMap(([g]) => state.items.filter((i) => i.group === g));
@@ -31,7 +31,7 @@ export function CatchUp() {
           <h1>{headline(state.items)}</h1>
           <p>{state.syncing ? "Checking now…" : checkText(state.lastSync, state.nextSync)}</p>
         </div>
-        <Choice label="How often Safa checks" value={settings.schedule} options={scheduleOptions} onChange={(schedule) => saveSettings({ ...settings, schedule })} />
+        <Choice label="How often Snow checks" value={settings.schedule} options={scheduleOptions} onChange={(schedule) => saveSettings({ ...settings, schedule })} />
         <button type="button" className="btn" disabled={state.syncing} onClick={() => run(() => service("sync"))}>
           <Icon name="refresh" />
           Check now
@@ -65,7 +65,7 @@ export function CatchUp() {
         ) : (
           <article className="detail empty">
             <h2>You are all caught up</h2>
-            <p>{state.syncing ? "Safa is checking your services." : "New items appear here after the next check."}</p>
+            <p>{state.syncing ? "Snow is checking your services." : "New items appear here after the next check."}</p>
           </article>
         )}
       </div>
@@ -81,7 +81,7 @@ function tomorrow() {
 }
 
 function Detail({ item, draft, setDraft }: { item: Item; draft: string; setDraft: (t: string) => void }) {
-  const { run, go, settings, state } = useSafa();
+  const { run, go, settings, state } = useSnow();
   const ai = settings.ai === "codex" ? "ChatGPT" : "Claude";
   const known = state.tickets.some((t) => t.key === item.ticket);
   return (
@@ -116,7 +116,7 @@ function Detail({ item, draft, setDraft }: { item: Item; draft: string; setDraft
             >
               Draft with {ai}
             </Action>
-            <small>Safa sends nothing until you press Send.</small>
+            <small>Snow sends nothing until you press Send.</small>
           </div>
         </div>
       )}
@@ -147,7 +147,7 @@ export const Said = ({ by, at, text }: { by: string; at: string; text: string })
 
 /** Says which services the last check could not read, and why. */
 export function CheckErrors() {
-  const { state, go } = useSafa();
+  const { state, go } = useSnow();
   const errors = Object.entries(state.errors);
   if (!errors.length) return null;
   return (

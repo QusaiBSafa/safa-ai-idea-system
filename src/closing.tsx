@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { api, type Ticket, type Worktree } from "./api";
 import { repoOf } from "./logic";
 import { closeTerminal, useSessions } from "./terminals";
-import { Action, Dialog, Icon, useSafa } from "./ui";
+import { Action, Dialog, Icon, useSnow } from "./ui";
 
 /** Asks before a worktree moves to Closed. */
 export function CloseDialog({ ticket, tree, done }: { ticket: Ticket; tree: Worktree; done: () => void }) {
-  const { run, saveWork, go, reloadTrees, announceClosed } = useSafa();
+  const { run, saveWork, go, reloadTrees, announceClosed } = useSnow();
   const sessions = useSessions().filter((s) => s.path === tree.path);
   const [changed, setChanged] = useState<number>();
   const [remove, setRemove] = useState(false);
@@ -60,7 +60,7 @@ export function CloseDialog({ ticket, tree, done }: { ticket: Ticket; tree: Work
 
 /** Opens a closed worktree again, and makes its folder again if it was deleted. */
 export function useReopen() {
-  const { work, trees, settings, run, saveWork, reloadTrees, go } = useSafa();
+  const { work, trees, settings, run, saveWork, reloadTrees, go } = useSnow();
   return (key: string) =>
     run(async () => {
       const w = work[key];
@@ -77,7 +77,7 @@ export function useReopen() {
 }
 
 export function ClosedTrees() {
-  const { work } = useSafa();
+  const { work } = useSnow();
   const reopen = useReopen();
   const [show, setShow] = useState(true);
   const closed = Object.entries(work).filter(([, w]) => w.closed);
@@ -117,7 +117,7 @@ export function ClosedNotice({ ticket }: { ticket: string }) {
 }
 
 export function ClosedToast({ ticket, dismiss }: { ticket: string; dismiss: () => void }) {
-  const { work } = useSafa();
+  const { work } = useSnow();
   const reopen = useReopen();
   // Reopening by another button makes this message untrue.
   if (!work[ticket]?.closed) return null;

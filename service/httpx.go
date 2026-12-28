@@ -34,7 +34,7 @@ func (e *statusError) Error() string {
 	switch e.Code {
 	case 401:
 		if missingScope(e) {
-			return "The token is valid, but it is missing a scope that Safa needs. Create a new one with the scopes in the setup guide."
+			return "The token is valid, but it is missing a scope that Snow needs. Create a new one with the scopes in the setup guide."
 		}
 		return "The token was not accepted. Check it, or create a new one."
 	case 403:
@@ -42,7 +42,7 @@ func (e *statusError) Error() string {
 	case 404:
 		return "Not found. Check the address and the token's permissions."
 	case 429:
-		return "Too many requests. Safa will try again at the next check."
+		return "Too many requests. Snow will try again at the next check."
 	}
 	return fmt.Sprintf("The server answered with error %d. %s", e.Code, strings.TrimSpace(clip(e.Body, 200)))
 }
@@ -71,7 +71,7 @@ func newAPI(base string, auth func(*http.Request)) (*api, error) {
 		Timeout: 30 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if req.URL.Host != u.Host || req.URL.Scheme != u.Scheme {
-				return errors.New("the server tried to send Safa to another address")
+				return errors.New("the server tried to send Snow to another address")
 			}
 			if len(via) > 5 {
 				return errors.New("too many redirects")
@@ -136,7 +136,7 @@ func (a *api) send(ctx context.Context, method, path string, q url.Values, paylo
 	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
 		u, err := url.Parse(path)
 		if err != nil || u.Host != a.base.Host || u.Scheme != a.base.Scheme {
-			return errors.New("The server gave a link to another address, so Safa did not follow it.")
+			return errors.New("The server gave a link to another address, so Snow did not follow it.")
 		}
 		target = path
 	}
@@ -149,7 +149,7 @@ func (a *api) send(ctx context.Context, method, path string, q url.Values, paylo
 			return err
 		}
 		req.Header.Set("Accept", "application/json")
-		req.Header.Set("User-Agent", "Safa")
+		req.Header.Set("User-Agent", "Snow")
 		a.auth(req)
 		for name, value := range headers {
 			req.Header.Set(name, value)
@@ -188,7 +188,7 @@ func (a *api) send(ctx context.Context, method, path string, q url.Values, paylo
 			return nil
 		}
 		if err := json.Unmarshal(data, out); err != nil {
-			return fmt.Errorf("%s sent an answer Safa could not read.", a.base.Host)
+			return fmt.Errorf("%s sent an answer Snow could not read.", a.base.Host)
 		}
 		return nil
 	}

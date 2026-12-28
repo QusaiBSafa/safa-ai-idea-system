@@ -82,7 +82,7 @@ fn text_of(dir: &Path, file: &str) -> Result<String, String> {
     if meta.len() > MAX_FILE {
         return Err("This file is too long to show. Open it in your editor.".into());
     }
-    let bytes = fs::read(&full).map_err(|e| format!("Safa could not read that file: {e}"))?;
+    let bytes = fs::read(&full).map_err(|e| format!("Snow could not read that file: {e}"))?;
     match String::from_utf8(bytes) {
         Ok(text) if !text.contains('\0') => Ok(text),
         _ => Err("This is not a text file.".into()),
@@ -232,7 +232,7 @@ pub fn find_symbols(dir: &Path, query: &str) -> Result<Vec<Found>, String> {
         .collect())
 }
 
-/// Editors that Safa knows, in the order it tries them. The file is never opened
+/// Editors that Snow knows, in the order it tries them. The file is never opened
 /// with the system's default program, because that could run a script.
 pub const EDITORS: [&str; 7] = ["cursor", "code", "windsurf", "zed", "subl", "idea", "webstorm"];
 

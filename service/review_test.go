@@ -103,7 +103,7 @@ func TestReviewAndPostOnBitbucket(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(seen)
 	text := string(raw)
-	for _, want := range []string{"safa-review-", "--tools Read,Grep,Glob", "--setting-sources user", "--model sonnet --effort medium", "cache.go", "+++ b/rates/cache.go"} {
+	for _, want := range []string{"snow-review-", "--tools Read,Grep,Glob", "--setting-sources user", "--model sonnet --effort medium", "cache.go", "+++ b/rates/cache.go"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the AI was not given %q:\n%s", want, text)
 		}

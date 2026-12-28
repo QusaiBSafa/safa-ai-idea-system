@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// sessionFacts is what Safa recorded about one Claude session.
+// sessionFacts is what Snow recorded about one Claude session.
 type sessionFacts struct {
 	Step      string   `json:"step"`
 	Asked     []string `json:"asked"`    // the step's prompt, then what the user typed later
@@ -104,7 +104,7 @@ func evalPrompt(t *TicketDetail, s sessionFacts) string {
 }
 
 func parseEvaluation(answer string) (*Evaluation, error) {
-	bad := errors.New("Claude's evaluation was not in a form that Safa can show. Try again.")
+	bad := errors.New("Claude's evaluation was not in a form that Snow can show. Try again.")
 	from, to := strings.Index(answer, "{"), strings.LastIndex(answer, "}")
 	if from < 0 || to < from {
 		return nil, bad

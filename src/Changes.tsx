@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type Against, type Changed, type Worktree } from "./api";
 import { parsePatch, sideBySide, type DiffLine, type Side } from "./diff";
 import { repoOf } from "./logic";
-import { Choice, usePoll, useSafa } from "./ui";
+import { Choice, usePoll, useSnow } from "./ui";
 
 const split = (path: string): [string, string] => {
   const cut = path.lastIndexOf("/");
@@ -16,7 +16,7 @@ export function Changes({ tree, changed, against, setAgainst, openInFiles }: {
   setAgainst: (a: Against) => void;
   openInFiles: (file: string) => void;
 }) {
-  const { settings } = useSafa();
+  const { settings } = useSnow();
   const [picked, setPicked] = useState("");
   const [layout, setLayout] = useState<"one" | "two">("one");
   const [patch, setPatch] = useState<{ file: string; text: string }>();
