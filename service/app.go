@@ -92,6 +92,11 @@ func (a *App) configure(cfg Config) {
 			if r.Status == "busy" {
 				r.Status, r.Error = "failed", "Safa closed while this review was running."
 			}
+			for i := range r.Talk {
+				if r.Talk[i].waits() {
+					r.Talk[i].Error = "Safa closed before the answer came."
+				}
+			}
 		}
 		cleanReviews(cfg)
 	}

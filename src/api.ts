@@ -45,6 +45,8 @@ export type PullRequest = {
   files: number;
 };
 export type Finding = { severity: "serious" | "small"; path: string; line: number; comment: string; posted: boolean };
+/** A question about a review. It waits while it has no answer and no error. */
+export type Turn = { question: string; answer: string; error: string; newer: boolean };
 export type Review = {
   status: "busy" | "ready" | "failed";
   auto: boolean;
@@ -56,6 +58,8 @@ export type Review = {
   verdict: "" | "approve" | "request_changes";
   error: string;
   at: string;
+  /** Missing in reviews from before questions could be asked. */
+  talk?: Turn[] | null;
 };
 export type ReviewOptions = { model: string; effort: string; show: string; prompt: string };
 export type State = {
