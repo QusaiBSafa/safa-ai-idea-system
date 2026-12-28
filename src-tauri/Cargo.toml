@@ -1,12 +1,12 @@
 [package]
-name = "safa"
+name = "snow"
 version = "0.2.0"
 description = "Shows what needs you, and helps you ship each ticket from its own worktree"
 edition = "2021"
 rust-version = "1.88"
 
 [lib]
-name = "safa_lib"
+name = "snow_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

@@ -12,7 +12,7 @@ import { branchName, failedChecks, openTree, prFor, repoOf, standardSteps, withC
 import { tokens } from "./taskLogic";
 import { openTerminal, type Session as Terminal } from "./terminals";
 import { TokensPanel } from "./Usage";
-import { Action, Choice, Dialog, Icon, PanelButton, Terminals, usePoll, useSafa } from "./ui";
+import { Action, Choice, Dialog, Icon, PanelButton, Terminals, usePoll, useSnow } from "./ui";
 
 type Tab = "work" | "changes" | "files" | "output" | "evals";
 const tabs: [Tab, string][] = [
@@ -24,7 +24,7 @@ const tabs: [Tab, string][] = [
 ];
 
 export function TicketScreen({ id }: { id: string }) {
-  const { state, trees, work, go, settings, saveWork, run, reloadTrees, usage, shut } = useSafa();
+  const { state, trees, work, go, settings, saveWork, run, reloadTrees, usage, shut } = useSnow();
   const [terminal, setTerminal] = useState<Terminal>();
   const ticket = state.tickets.find((t) => t.key === id);
   const pr = prFor(state.prs, id);
@@ -208,7 +208,7 @@ const Strip = ({ panel, name }: { panel: "left" | "right"; name: string }) => (
 );
 
 function Info({ ticket }: { ticket: Ticket }) {
-  const { run } = useSafa();
+  const { run } = useSnow();
   const [detail, setDetail] = useState<TicketDetail>();
   const [problem, setProblem] = useState("");
   const [comment, setComment] = useState("");
@@ -285,7 +285,7 @@ function Info({ ticket }: { ticket: Ticket }) {
 }
 
 function NewWorktree({ ticket, repo, setRepo, created }: { ticket: Ticket; repo: string; setRepo: (r: string) => void; created: (w: Worktree) => Promise<void> }) {
-  const { settings, saveSettings, run, go } = useSafa();
+  const { settings, saveSettings, run, go } = useSnow();
   const [branches, setBranches] = useState<string[]>([]);
   const [base, setBase] = useState("");
   const [branch, setBranch] = useState(() => branchName(ticket));
@@ -299,7 +299,7 @@ function NewWorktree({ ticket, repo, setRepo, created }: { ticket: Ticket; repo:
     return (
       <div className="new-tree">
         <h2>Add a repository first</h2>
-        <p>Safa creates worktrees from repositories on this computer.</p>
+        <p>Snow creates worktrees from repositories on this computer.</p>
         <button type="button" className="btn main" onClick={() => go({ name: "connect" })}>
           Open Connections
         </button>
@@ -358,7 +358,7 @@ function NewWorktree({ ticket, repo, setRepo, created }: { ticket: Ticket; repo:
 }
 
 function TreeBar({ here, linked, pick, close }: { here: Worktree; linked?: Worktree; pick: (path: string) => void; close: () => void }) {
-  const { trees, settings } = useSafa();
+  const { trees, settings } = useSnow();
   return (
     <div className="tree-bar">
       <label htmlFor="tree">
@@ -384,7 +384,7 @@ function TreeBar({ here, linked, pick, close }: { here: Worktree; linked?: Workt
 
 /** What is not on the server yet. Nothing leaves this computer until a button here is pressed. */
 function Ship({ tree, ticket, pr, seeChanges }: { tree: Worktree; ticket: Ticket; pr?: PullRequest; seeChanges: () => void }) {
-  const { run, settings } = useSafa();
+  const { run, settings } = useSnow();
   const [status, setStatus] = useState<GitStatus>();
   const [diff, setDiff] = useState<string>();
   const [form, setForm] = useState(false);
@@ -420,7 +420,7 @@ function Ship({ tree, ticket, pr, seeChanges }: { tree: Worktree; ticket: Ticket
           Push {status.ahead === 1 ? "commit" : "commits"}
         </Action>
         {diff !== undefined && (
-          <Dialog title={`What Safa will push: ${commits}`} onClose={() => setDiff(undefined)}>
+          <Dialog title={`What Snow will push: ${commits}`} onClose={() => setDiff(undefined)}>
             <Diff text={diff} />
           </Dialog>
         )}
@@ -460,7 +460,7 @@ const Diff = ({ text }: { text: string }) => (
 );
 
 function NewPull({ tree, ticket, branch, base, close }: { tree: Worktree; ticket: Ticket; branch: string; base: string; close: () => void }) {
-  const { run } = useSafa();
+  const { run } = useSnow();
   const [title, setTitle] = useState(`${ticket.key} ${ticket.title}`);
   const [text, setText] = useState(`${ticket.url}\n`);
   return (
@@ -499,7 +499,7 @@ function NewPull({ tree, ticket, branch, base, close }: { tree: Worktree; ticket
 const builds = { passed: ["Passed", "good"], failed: ["Failed", "bad"], running: ["Running", "busy"], none: ["No builds", "plain"] };
 
 function PullPanel({ pr }: { pr: PullRequest }) {
-  const { run } = useSafa();
+  const { run } = useSnow();
   const host = pr.host === "github" ? "GitHub" : "Bitbucket";
   const [text, tone] = builds[pr.build];
   return (
@@ -549,7 +549,7 @@ function PullPanel({ pr }: { pr: PullRequest }) {
 }
 
 function Workflow({ ticket, repo, path, start, sessions }: { ticket: Ticket; repo: string; path: string; start: (s: Step) => Promise<unknown> | void; sessions: Session[] }) {
-  const { work, saveWork, run, settings, usage } = useSafa();
+  const { work, saveWork, run, settings, usage } = useSnow();
   const used = (step: Step) => {
     const own = sessions.filter((s) => s.name === step.name);
     const sum = own.reduce((n, s) => n + (usage?.sessions[s.id]?.total ?? 0), 0);
@@ -619,7 +619,7 @@ function Workflow({ ticket, repo, path, start, sessions }: { ticket: Ticket; rep
       </ol>
         </>
       )}
-      <p className="quiet">Safa pushes code and opens pull requests only when you press the button.</p>
+      <p className="quiet">Snow pushes code and opens pull requests only when you press the button.</p>
     </div>
   );
 }

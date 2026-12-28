@@ -1,4 +1,4 @@
-// Command safad is the background part of Safa. The window starts it and talks
+// Command snowd is the background part of Snow. The window starts it and talks
 // to it over standard input and output, one JSON message a line. It opens no
 // network port, and it stops when the window stops.
 package main
@@ -289,8 +289,8 @@ func main() {
 	}
 	e := defaultEndpoints
 	// For automated tests only: use stand-in servers on this computer.
-	if os.Getenv("SAFA_TEST") == "1" {
-		base := os.Getenv("SAFA_TEST_SERVER")
+	if os.Getenv("SNOW_TEST") == "1" {
+		base := os.Getenv("SNOW_TEST_SERVER")
 		e = Endpoints{Slack: base + "/slack", Atlassian: base + "/atlassian", Bitbucket: base + "/bitbucket", GitHub: base + "/github"}
 	}
 	serve(os.Stdin, os.Stdout, e)

@@ -28,7 +28,7 @@ jobs:
           - { name: macOS (Apple silicon), os: macos-26-intel, target: aarch64-apple-darwin, test: false }
           - { name: macOS (Intel), os: macos-26-intel, target: x86_64-apple-darwin, test: true }
     env:
-      SAFA_TARGET: ${{ matrix.target }}
+      SNOW_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -69,7 +69,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with: &installers
-          name: safa-${{ matrix.target }}
+          name: snow-${{ matrix.target }}
           if-no-files-found: error
           overwrite: true
           path: |
@@ -97,7 +97,7 @@ jobs:
         with: { workspaces: src-tauri }
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev webkit2gtk-driver gnome-keyring dbus-x11 xvfb
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev webkit2gtk-driver gnome-keyring libsecret-tools dbus-x11 xvfb
       - run: command -v tauri-driver || cargo install tauri-driver --locked
       - run: npm ci
       - run: npm run service
@@ -116,7 +116,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
-        with: { pattern: "safa-*", merge-multiple: true, path: files }
-      - run: find files -type f -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" --draft --title "Safa $GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+        with: { pattern: "snow-*", merge-multiple: true, path: files }
+      - run: find files -type f -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" --draft --title "Snow $GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

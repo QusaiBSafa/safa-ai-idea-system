@@ -54,7 +54,7 @@ test("times and headlines", () => {
   const now = Date.parse("2026-01-05T12:00:00Z");
   expect(ago("2026-01-05T11:20:00Z", now)).toBe("40 min");
   expect(ago("2026-01-04T11:00:00Z", now)).toBe("1 day");
-  expect(checkText("0001-01-01T00:00:00Z", "0001-01-01T00:00:00Z")).toBe("Not checked yet. Safa checks when you press Check now.");
+  expect(checkText("0001-01-01T00:00:00Z", "0001-01-01T00:00:00Z")).toBe("Not checked yet. Snow checks when you press Check now.");
   expect(headline([{ group: "news" } as Item])).toBe("Nobody is waiting on you");
   expect(headline([{ group: "fix" } as Item])).toBe("1 thing needs you");
 });

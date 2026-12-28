@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { api, service, type Report, type Ticket, type Worktree } from "./api";
 import { closeTerminal, openTerminal, useSessions } from "./terminals";
-import { Action, Icon, usePoll, useSafa } from "./ui";
+import { Action, Icon, usePoll, useSnow } from "./ui";
 
 export function Reproduce({ ticket, repo, tree, showOutput }: { ticket: Ticket; repo: string; tree?: Worktree; showOutput: (session: string) => void }) {
-  const { work, saveWork, run, settings } = useSafa();
+  const { work, saveWork, run, settings } = useSnow();
   const terminals = useSessions();
   const [show, setShow] = useState(false);
   const [writing, setWriting] = useState(false);

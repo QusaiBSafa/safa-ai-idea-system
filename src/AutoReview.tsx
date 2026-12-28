@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { api, type AutoReview as Auto } from "./api";
 import { autoSentence, clock } from "./logic";
-import { Choice, useSafa } from "./ui";
+import { Choice, useSnow } from "./ui";
 
 export function AutoReview() {
-  const { state, settings, saveSettings, run, go } = useSafa();
+  const { state, settings, saveSettings, run, go } = useSnow();
   const auto = settings.autoReview;
   const [rule, setRule] = useState("");
   const [prompt, setPrompt] = useState(auto.prompt);
@@ -123,7 +123,7 @@ export function AutoReview() {
           <section>
             <h2>What will happen</h2>
             <p aria-live="polite">{autoSentence(auto, settings.repos)}</p>
-            <p className="quiet">Safa has to be open. Each review uses your {codex ? "ChatGPT" : "Claude"} plan.</p>
+            <p className="quiet">Snow has to be open. Each review uses your {codex ? "ChatGPT" : "Claude"} plan.</p>
           </section>
           <section>
             <h2>Repositories</h2>

@@ -1,3 +1,3 @@
-module github.com/QusaiBSafa/safa-ai-idea-system/service
+module github.com/QusaiBSafa/snow-ai-idea-system/service
 
 go 1.25

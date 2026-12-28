@@ -98,7 +98,7 @@ func TestReviewWithoutALocalCopyReadsTheDiffOnly(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(seen)
 	text := string(raw)
-	if strings.Contains(text, "Read,Grep,Glob") || strings.Contains(text, "safa-review-") || !strings.Contains(text, "You cannot read the repository") {
+	if strings.Contains(text, "Read,Grep,Glob") || strings.Contains(text, "snow-review-") || !strings.Contains(text, "You cannot read the repository") {
 		t.Error(text)
 	}
 }

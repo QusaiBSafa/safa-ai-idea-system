@@ -16,25 +16,25 @@ use std::{
 type Pending = Arc<Mutex<HashMap<i64, mpsc::Sender<Result<Value, String>>>>>;
 
 pub struct Service {
-    /// None once Safa closes.
+    /// None once Snow closes.
     stdin: Mutex<Option<ChildStdin>>,
     child: Mutex<Child>,
     pending: Pending,
     next: AtomicI64,
 }
 
-const STOPPED: &str = "Safa's background service stopped. Restart Safa.";
+const STOPPED: &str = "Snow's background service stopped. Restart Snow.";
 
 pub fn program() -> Result<PathBuf, String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
-    Ok(me.with_file_name(if cfg!(windows) { "safad.exe" } else { "safad" }))
+    Ok(me.with_file_name(if cfg!(windows) { "snowd.exe" } else { "snowd" }))
 }
 
 impl Service {
     pub fn start(on_event: impl Fn(&str, Value) + Send + 'static) -> Result<Self, String> {
         let mut cmd = Command::new(program()?);
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
-        let mut child = crate::git::quiet(&mut cmd).spawn().map_err(|e| format!("Safa's background service did not start: {e}"))?;
+        let mut child = crate::git::quiet(&mut cmd).spawn().map_err(|e| format!("Snow's background service did not start: {e}"))?;
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         let pending = Pending::default();
@@ -71,7 +71,7 @@ impl Service {
             Ok(answer) => answer,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 self.pending.lock().unwrap().remove(&id);
-                Err("That took more than 5 minutes, so Safa stopped waiting.".into())
+                Err("That took more than 5 minutes, so Snow stopped waiting.".into())
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(STOPPED.into()),
         }

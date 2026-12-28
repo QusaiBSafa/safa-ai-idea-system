@@ -71,7 +71,7 @@ type App struct {
 	taskWake chan struct{}
 	taskRuns map[string]context.CancelFunc // the tasks that the AI works on now
 	working  sync.WaitGroup
-	taskCtx  context.Context // ends when Safa closes
+	taskCtx  context.Context // ends when Snow closes
 }
 
 func newApp(emit func(string, any)) *App {
@@ -98,11 +98,11 @@ func (a *App) configure(cfg Config) {
 		}
 		for _, r := range a.data.Reviews {
 			if r.Status == "busy" {
-				r.Status, r.Error = "failed", "Safa closed while this review was running."
+				r.Status, r.Error = "failed", "Snow closed while this review was running."
 			}
 			for i := range r.Talk {
 				if r.Talk[i].waits() {
-					r.Talk[i].Error = "Safa closed before the answer came."
+					r.Talk[i].Error = "Snow closed before the answer came."
 				}
 			}
 		}
@@ -275,7 +275,7 @@ func (a *App) sync(ctx context.Context) {
 
 	a.emit("state", a.state())
 	if err != nil {
-		a.emit("problem", "Safa could not save the catch-up on this computer: "+err.Error())
+		a.emit("problem", "Snow could not save the catch-up on this computer: "+err.Error())
 	}
 	if len(news) > 0 {
 		a.emit("new-items", news)
@@ -595,7 +595,7 @@ func (a *App) openPR(ctx context.Context, path, title, description, branch, base
 	}
 	host, repo, ok := parseRemote(r.Remote)
 	if !ok {
-		return "", errors.New("Safa can open pull requests on Bitbucket and GitHub only.")
+		return "", errors.New("Snow can open pull requests on Bitbucket and GitHub only.")
 	}
 	cfg := a.config()
 	if !connected(cfg, host) {

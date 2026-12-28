@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { api, service, type PullRequest, type Review, type ReviewOptions } from "./api";
 import { ago, checkText, prKey, reviewChip, reviewText, settingsSummary, toReview, verdictText } from "./logic";
 import { CheckErrors } from "./CatchUp";
-import { Action, Choice, Icon, useSafa } from "./ui";
+import { Action, Choice, Icon, useSnow } from "./ui";
 
 const hostName = (p: PullRequest) => (p.host === "github" ? "GitHub" : "Bitbucket");
 const short = (p: PullRequest) => p.repo.split("/").at(-1);
 
 export function Reviews() {
-  const { state, run, settings, go } = useSafa();
+  const { state, run, settings, go } = useSnow();
   const [picked, setPicked] = useState("");
   const list = toReview(state);
   const current = list.find((p) => prKey(p) === picked) ?? list[0];
@@ -51,7 +51,7 @@ export function Reviews() {
               )}
             </button>
           ))}
-          {!list.length && <p className="none">Pull requests that ask for your review are listed here after a check. On GitHub, Safa looks only in the repositories that you added in Connections.</p>}
+          {!list.length && <p className="none">Pull requests that ask for your review are listed here after a check. On GitHub, Snow looks only in the repositories that you added in Connections.</p>}
         </section>
         {current ? <One key={prKey(current)} pr={current} review={state.reviews[prKey(current)]} /> : <section className="detail empty" />}
       </div>
@@ -60,7 +60,7 @@ export function Reviews() {
 }
 
 function One({ pr, review }: { pr: PullRequest; review?: Review }) {
-  const { settings, saveSettings, run } = useSafa();
+  const { settings, saveSettings, run } = useSnow();
   const [options, setOptions] = useState<ReviewOptions>(settings.review);
   const [open, setOpen] = useState(false);
   const [keep, setKeep] = useState(false);
@@ -218,7 +218,7 @@ function One({ pr, review }: { pr: PullRequest; review?: Review }) {
 
 /** The summary as in a terminal, with questions and answers about it below. */
 function Talk({ id, text, review, name }: { id: string; text: string; review: Review; name: string }) {
-  const { run } = useSafa();
+  const { run } = useSnow();
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const form = useRef<HTMLFormElement>(null);

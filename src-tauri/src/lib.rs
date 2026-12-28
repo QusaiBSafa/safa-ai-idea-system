@@ -2,6 +2,7 @@ mod evals;
 mod files;
 mod fixes;
 mod git;
+mod moved;
 mod service;
 mod sessions;
 mod settings;
@@ -26,7 +27,7 @@ use tauri::{
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
-struct Safa {
+struct Snow {
     dir: PathBuf,
     path: String,
     tools: BTreeMap<String, String>,
@@ -40,7 +41,7 @@ struct Safa {
     problem: Mutex<Option<String>>,
 }
 
-impl Safa {
+impl Snow {
     fn sessions(&self) -> PathBuf {
         self.dir.join("sessions")
     }
@@ -79,8 +80,13 @@ impl Safa {
     fn terminal_folder(&self, path: &str) -> Result<PathBuf, String> {
         let tasks = self.tasks();
         if Path::new(path) == tasks {
-            std::fs::create_dir_all(&tasks).map_err(|e| format!("Safa could not make a folder for your tasks: {e}"))?;
+            std::fs::create_dir_all(&tasks).map_err(|e| format!("Snow could not make a folder for your tasks: {e}"))?;
             return Ok(tasks);
+        }
+        // Claude Code finds an older talk only from the folder it ran in.
+        let old = moved::old_dir(&self.dir).join("tasks");
+        if Path::new(path) == old && old.is_dir() {
+            return Ok(old);
         }
         self.folder(path).map(|(dir, _)| dir)
     }
@@ -110,15 +116,15 @@ struct Boot {
 }
 
 #[tauri::command(async)]
-fn boot(safa: State<Safa>) -> Result<Boot, String> {
-    let state = safa.service.call("state", Value::Null)?;
+fn boot(snow: State<Snow>) -> Result<Boot, String> {
+    let state = snow.service.call("state", Value::Null)?;
     Ok(Boot {
-        settings: safa.settings.lock().unwrap().clone(),
-        connected: safa.secrets.lock().unwrap().keys().cloned().collect(),
-        tools: safa.tools.keys().cloned().collect(),
-        work: safa.work.lock().unwrap().clone(),
-        problem: safa.problem.lock().unwrap().clone(),
-        tasks_dir: safa.tasks(),
+        settings: snow.settings.lock().unwrap().clone(),
+        connected: snow.secrets.lock().unwrap().keys().cloned().collect(),
+        tools: snow.tools.keys().cloned().collect(),
+        work: snow.work.lock().unwrap().clone(),
+        problem: snow.problem.lock().unwrap().clone(),
+        tasks_dir: snow.tasks(),
         state,
     })
 }
@@ -131,36 +137,36 @@ const ALLOWED: [&str; 28] = [
 ];
 
 #[tauri::command(async)]
-fn service(safa: State<Safa>, method: String, params: Value) -> Result<Value, String> {
+fn service(snow: State<Snow>, method: String, params: Value) -> Result<Value, String> {
     if !ALLOWED.contains(&method.as_str()) {
-        return Err("Safa's window may not do that.".into());
+        return Err("Snow's window may not do that.".into());
     }
-    safa.service.call(&method, params)
+    snow.service.call(&method, params)
 }
 
 #[tauri::command(async)]
-fn set_preferences(safa: State<Safa>, ai: String, ai_auth: String, schedule: String, daily_at: String, auto_switch: bool) -> Result<(), String> {
-    safa.change(|s| (s.ai, s.ai_auth, s.schedule, s.daily_at, s.auto_switch) = (ai, ai_auth, schedule, daily_at, auto_switch))
+fn set_preferences(snow: State<Snow>, ai: String, ai_auth: String, schedule: String, daily_at: String, auto_switch: bool) -> Result<(), String> {
+    snow.change(|s| (s.ai, s.ai_auth, s.schedule, s.daily_at, s.auto_switch) = (ai, ai_auth, schedule, daily_at, auto_switch))
 }
 
 #[tauri::command(async)]
-fn set_review(safa: State<Safa>, review: settings::Review) -> Result<(), String> {
-    safa.change(|s| s.review = review)
+fn set_review(snow: State<Snow>, review: settings::Review) -> Result<(), String> {
+    snow.change(|s| s.review = review)
 }
 
 #[tauri::command(async)]
-fn set_auto_review(safa: State<Safa>, auto_review: settings::AutoReview) -> Result<(), String> {
-    safa.change(|s| s.auto_review = auto_review)
+fn set_auto_review(snow: State<Snow>, auto_review: settings::AutoReview) -> Result<(), String> {
+    snow.change(|s| s.auto_review = auto_review)
 }
 
 /// Tests a token, and saves it only when the service accepts it.
 #[tauri::command(async)]
-fn connect(safa: State<Safa>, service: String, secret: String, url: String, email: String) -> Result<String, String> {
+fn connect(snow: State<Snow>, service: String, secret: String, url: String, email: String) -> Result<String, String> {
     let secret = secret.trim().to_string();
     if secret.is_empty() {
         return Err("Paste a token first.".into());
     }
-    let mut next = safa.settings.lock().unwrap().clone();
+    let mut next = snow.settings.lock().unwrap().clone();
     let site = settings::Site { url: url.trim().into(), email: email.trim().into() };
     match service.as_str() {
         "jira" => next.jira = site,
@@ -170,27 +176,27 @@ fn connect(safa: State<Safa>, service: String, secret: String, url: String, emai
     let name = if service == "ai" {
         "API key".to_string()
     } else {
-        let answer = safa.service.call("test", json!({ "service": service, "secret": secret, "settings": next }))?;
+        let answer = snow.service.call("test", json!({ "service": service, "secret": secret, "settings": next }))?;
         answer.as_str().unwrap_or_default().to_string()
     };
     settings::save_secret(&service, &secret)?;
-    safa.secrets.lock().unwrap().insert(service, secret);
-    safa.change(|s| (s.jira, s.bitbucket) = (next.jira, next.bitbucket))?;
+    snow.secrets.lock().unwrap().insert(service, secret);
+    snow.change(|s| (s.jira, s.bitbucket) = (next.jira, next.bitbucket))?;
     Ok(name)
 }
 
 #[tauri::command(async)]
-fn disconnect(safa: State<Safa>, service: String) -> Result<(), String> {
+fn disconnect(snow: State<Snow>, service: String) -> Result<(), String> {
     settings::delete_secret(&service)?;
-    safa.secrets.lock().unwrap().remove(&service);
-    safa.configure().map(drop)
+    snow.secrets.lock().unwrap().remove(&service);
+    snow.configure().map(drop)
 }
 
 #[tauri::command(async)]
-fn add_repo(safa: State<Safa>, path: String) -> Result<Repo, String> {
+fn add_repo(snow: State<Snow>, path: String) -> Result<Repo, String> {
     let repo = git::inspect(&path)?;
     let added = repo.clone();
-    safa.change(|s| {
+    snow.change(|s| {
         s.repos.retain(|r| r.path != added.path);
         s.repos.push(added);
     })?;
@@ -198,96 +204,96 @@ fn add_repo(safa: State<Safa>, path: String) -> Result<Repo, String> {
 }
 
 #[tauri::command(async)]
-fn remove_repo(safa: State<Safa>, path: String) -> Result<(), String> {
-    safa.change(|s| s.repos.retain(|r| r.path != path))
+fn remove_repo(snow: State<Snow>, path: String) -> Result<(), String> {
+    snow.change(|s| s.repos.retain(|r| r.path != path))
 }
 
 #[tauri::command(async)]
-fn save_work(safa: State<Safa>, ticket: String, value: Value) -> Result<(), String> {
-    let mut work = safa.work.lock().unwrap();
+fn save_work(snow: State<Snow>, ticket: String, value: Value) -> Result<(), String> {
+    let mut work = snow.work.lock().unwrap();
     work.insert(ticket, value);
-    settings::store(&safa.dir.join("work.json"), &*work)
+    settings::store(&snow.dir.join("work.json"), &*work)
 }
 
 #[tauri::command(async)]
-fn branches(safa: State<Safa>, repo: String) -> Result<Vec<String>, String> {
-    git::branches(Path::new(&safa.repo(&repo)?.path))
+fn branches(snow: State<Snow>, repo: String) -> Result<Vec<String>, String> {
+    git::branches(Path::new(&snow.repo(&repo)?.path))
 }
 
 #[tauri::command(async)]
-fn worktrees(safa: State<Safa>) -> Vec<git::Worktree> {
-    let repos = safa.settings.lock().unwrap().repos.clone();
+fn worktrees(snow: State<Snow>) -> Vec<git::Worktree> {
+    let repos = snow.settings.lock().unwrap().repos.clone();
     repos.iter().flat_map(|r| git::worktrees(Path::new(&r.path)).unwrap_or_default()).collect()
 }
 
 #[tauri::command(async)]
-fn create_worktree(safa: State<Safa>, repo: String, ticket: String, base: String, branch: String) -> Result<git::Worktree, String> {
-    git::create_worktree(Path::new(&safa.repo(&repo)?.path), &ticket, &base, &branch)
+fn create_worktree(snow: State<Snow>, repo: String, ticket: String, base: String, branch: String) -> Result<git::Worktree, String> {
+    git::create_worktree(Path::new(&snow.repo(&repo)?.path), &ticket, &base, &branch)
 }
 
 #[tauri::command(async)]
-fn remove_worktree(safa: State<Safa>, path: String) -> Result<(), String> {
-    let (_, repo) = safa.folder(&path)?;
+fn remove_worktree(snow: State<Snow>, path: String) -> Result<(), String> {
+    let (_, repo) = snow.folder(&path)?;
     git::remove_worktree(Path::new(&repo.path), &path)
 }
 
 #[tauri::command(async)]
-fn git_status(safa: State<Safa>, path: String) -> Result<git::Status, String> {
-    let (dir, repo) = safa.folder(&path)?;
+fn git_status(snow: State<Snow>, path: String) -> Result<git::Status, String> {
+    let (dir, repo) = snow.folder(&path)?;
     git::status(&dir, &repo.base)
 }
 
 #[tauri::command(async)]
-fn git_diff(safa: State<Safa>, path: String) -> Result<String, String> {
-    let (dir, repo) = safa.folder(&path)?;
+fn git_diff(snow: State<Snow>, path: String) -> Result<String, String> {
+    let (dir, repo) = snow.folder(&path)?;
     git::unpushed_diff(&dir, &repo.base)
 }
 
 #[tauri::command(async)]
-fn git_push(safa: State<Safa>, path: String) -> Result<(), String> {
-    let (dir, repo) = safa.folder(&path)?;
+fn git_push(snow: State<Snow>, path: String) -> Result<(), String> {
+    let (dir, repo) = snow.folder(&path)?;
     git::push(&dir, &repo.base)
 }
 
 #[tauri::command(async)]
-fn changed_files(safa: State<Safa>, path: String, against: String) -> Result<Vec<files::Changed>, String> {
-    let (dir, repo) = safa.folder(&path)?;
+fn changed_files(snow: State<Snow>, path: String, against: String) -> Result<Vec<files::Changed>, String> {
+    let (dir, repo) = snow.folder(&path)?;
     files::changed_files(&dir, &repo.base, &against)
 }
 
 #[tauri::command(async)]
-fn file_diff(safa: State<Safa>, path: String, file: String, against: String) -> Result<String, String> {
-    let (dir, repo) = safa.folder(&path)?;
+fn file_diff(snow: State<Snow>, path: String, file: String, against: String) -> Result<String, String> {
+    let (dir, repo) = snow.folder(&path)?;
     files::file_diff(&dir, &repo.base, &file, &against)
 }
 
 #[tauri::command(async)]
-fn list_files(safa: State<Safa>, path: String) -> Result<Vec<String>, String> {
-    files::list_files(&safa.folder(&path)?.0)
+fn list_files(snow: State<Snow>, path: String) -> Result<Vec<String>, String> {
+    files::list_files(&snow.folder(&path)?.0)
 }
 
 #[tauri::command(async)]
-fn read_file(safa: State<Safa>, path: String, file: String) -> Result<String, String> {
-    files::read_file(&safa.folder(&path)?.0, &file)
+fn read_file(snow: State<Snow>, path: String, file: String) -> Result<String, String> {
+    files::read_file(&snow.folder(&path)?.0, &file)
 }
 
 #[tauri::command(async)]
-fn find_symbols(safa: State<Safa>, path: String, query: String) -> Result<Vec<files::Found>, String> {
-    files::find_symbols(&safa.folder(&path)?.0, &query)
+fn find_symbols(snow: State<Snow>, path: String, query: String) -> Result<Vec<files::Found>, String> {
+    files::find_symbols(&snow.folder(&path)?.0, &query)
 }
 
 #[tauri::command(async)]
-fn open_in_editor(app: AppHandle, safa: State<Safa>, path: String, file: String) -> Result<(), String> {
-    let (dir, _) = safa.folder(&path)?;
+fn open_in_editor(app: AppHandle, snow: State<Snow>, path: String, file: String) -> Result<(), String> {
+    let (dir, _) = snow.folder(&path)?;
     let full = files::inside(&dir, &file)?;
     for name in files::EDITORS {
-        if let Ok(program) = which::which_in(name, Some(&safa.path), &dir) {
+        if let Ok(program) = which::which_in(name, Some(&snow.path), &dir) {
             // A program found inside the worktree belongs to the project, not to the user.
             if program.starts_with(&dir) {
                 continue;
             }
             let mut cmd = std::process::Command::new(program);
-            cmd.arg(&full).env("PATH", &safa.path);
+            cmd.arg(&full).env("PATH", &snow.path);
             let mut child = git::quiet(&mut cmd).spawn().map_err(|e| format!("The editor did not start: {e}"))?;
             std::thread::spawn(move || child.wait());
             return Ok(());
@@ -309,7 +315,7 @@ struct Opened {
 #[allow(clippy::too_many_arguments)]
 fn term_open(
     app: AppHandle,
-    safa: State<Safa>,
+    snow: State<Snow>,
     kind: String,
     path: String,
     prompt: String,
@@ -320,31 +326,31 @@ fn term_open(
     rows: u16,
     output: Channel<Response>,
 ) -> Result<Opened, String> {
-    let s = safa.settings.lock().unwrap().clone();
+    let s = snow.settings.lock().unwrap().clone();
     let is_talk = kind == "talk";
     let is_step = is_talk || kind == "step" || kind == "reproduce";
     let mut session = None;
     let (dir, launch) = match kind.as_str() {
-        "login" => (app.path().home_dir().map_err(|e| e.to_string())?, Some(tools::login(&s.ai, &safa.tools)?)),
+        "login" => (app.path().home_dir().map_err(|e| e.to_string())?, Some(tools::login(&s.ai, &snow.tools)?)),
         "step" | "reproduce" | "talk" => {
-            let dir = safa.terminal_folder(&path)?;
-            let (id, record) = sessions::create(&safa.sessions(), &ticket, &name, &path, &prompt, &s.ai)?;
+            let dir = snow.terminal_folder(&path)?;
+            let (id, record) = sessions::create(&snow.sessions(), &ticket, &name, &path, &prompt, &s.ai)?;
             let reproduce = kind == "reproduce";
             let hooks = record.join("settings.json");
             let run = tools::Run { id: &id, output: &record.join("output"), settings: &hooks, reproduce, chrome: reproduce && s.ai_auth == "plan" };
             let launch = service::program()
-                .and_then(|safad| settings::store(&hooks, &sessions::hook_settings(&safad, &record)))
+                .and_then(|snowd| settings::store(&hooks, &sessions::hook_settings(&snowd, &record)))
                 .and_then(|_| match is_talk {
-                    true => tools::talk(&s.ai, &safa.tools, &tools::Talk { prompt: &prompt, resume: resume.as_deref() }, &run),
-                    false => tools::step(&s.ai, &safa.tools, &prompt, &run),
+                    true => tools::talk(&s.ai, &snow.tools, &tools::Talk { prompt: &prompt, resume: resume.as_deref() }, &run),
+                    false => tools::step(&s.ai, &snow.tools, &prompt, &run),
                 })
                 .inspect_err(|_| drop(std::fs::remove_dir_all(&record)))?;
             session = Some((id, record));
             (dir, Some(launch))
         }
-        _ => (safa.terminal_folder(&path)?, None),
+        _ => (snow.terminal_folder(&path)?, None),
     };
-    let secret = safa.secrets.lock().unwrap().get("ai").cloned();
+    let secret = snow.secrets.lock().unwrap().get("ai").cloned();
     let key = match (&secret, s.ai_auth.as_str(), is_step) {
         (Some(k), "key", true) => Some((if s.ai == "codex" { "CODEX_API_KEY" } else { "ANTHROPIC_API_KEY" }, k.as_str())),
         _ => None,
@@ -353,13 +359,13 @@ fn term_open(
     // Listed first, because the program could end before the call below returns.
     // Only the work on a ticket is evaluated, not a talk about a task.
     if let Some((id, _)) = session.as_ref().filter(|_| !is_talk) {
-        safa.evals.open.lock().unwrap().insert(id.clone(), ticket.clone());
+        snow.evals.open.lock().unwrap().insert(id.clone(), ticket.clone());
     }
     let ended = session.as_ref().filter(|_| !is_talk).map(|(id, _)| (id.clone(), ticket.clone()));
-    let opened = safa.terminals.open(
+    let opened = snow.terminals.open(
         &dir,
         launch,
-        &safa.path,
+        &snow.path,
         key,
         cols,
         rows,
@@ -370,7 +376,7 @@ fn term_open(
             }
             drop(app.emit("term-exit", json!({ "id": id, "code": code })));
             if let Some((session, ticket)) = ended {
-                app.state::<Safa>().evals.open.lock().unwrap().remove(&session);
+                app.state::<Snow>().evals.open.lock().unwrap().remove(&session);
                 let _ = evaluate(&app, &ticket, &session, false);
             }
         },
@@ -379,7 +385,7 @@ fn term_open(
         Ok(id) => Ok(Opened { id, session: session.map(|(id, _)| id) }),
         Err(e) => {
             if let Some((id, record)) = session {
-                safa.evals.open.lock().unwrap().remove(&id);
+                snow.evals.open.lock().unwrap().remove(&id);
                 let _ = std::fs::remove_dir_all(record);
             }
             Err(e)
@@ -388,8 +394,8 @@ fn term_open(
 }
 
 #[tauri::command(async)]
-fn list_skills(app: AppHandle, safa: State<Safa>, path: String) -> Result<Vec<skills::Skill>, String> {
-    let (dir, repo) = safa.folder(&path)?;
+fn list_skills(app: AppHandle, snow: State<Snow>, path: String) -> Result<Vec<skills::Skill>, String> {
+    let (dir, repo) = snow.folder(&path)?;
     Ok(skills::list(&dir, Path::new(&repo.path), &claude_dir(&app)?))
 }
 
@@ -403,18 +409,18 @@ fn claude_dir(app: &AppHandle) -> Result<PathBuf, String> {
 
 /// Evaluates one session. This takes as long as Claude needs.
 fn evaluate(app: &AppHandle, ticket: &str, session: &str, forced: bool) -> Result<(), String> {
-    let safa = app.state::<Safa>();
-    let record = sessions::folder(&safa.sessions(), ticket, session)?;
+    let snow = app.state::<Snow>();
+    let record = sessions::folder(&snow.sessions(), ticket, session)?;
     let meta = sessions::read_meta(&record).ok_or("That session is no longer kept.")?;
-    safa.folder(&meta.path)?;
-    safa.evals.evaluate(&record, &claude_dir(app)?, forced, |facts| safa.service.call("session.evaluate", facts))
+    snow.folder(&meta.path)?;
+    snow.evals.evaluate(&record, &claude_dir(app)?, forced, |facts| snow.service.call("session.evaluate", facts))
 }
 
 /// Evaluates sessions that are still open, but where Claude has finished.
 fn watch_sessions(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(20));
-        let open = app.state::<Safa>().evals.open.lock().unwrap().clone();
+        let open = app.state::<Snow>().evals.open.lock().unwrap().clone();
         for (session, ticket) in open {
             let _ = evaluate(&app, &ticket, &session, false);
         }
@@ -422,8 +428,8 @@ fn watch_sessions(app: AppHandle) {
 }
 
 #[tauri::command(async)]
-fn list_sessions(safa: State<Safa>, ticket: String) -> Vec<sessions::Session> {
-    sessions::list(&safa.sessions(), &ticket, sessions::now())
+fn list_sessions(snow: State<Snow>, ticket: String) -> Vec<sessions::Session> {
+    sessions::list(&snow.sessions(), &ticket, sessions::now())
 }
 
 #[tauri::command(async)]
@@ -432,70 +438,70 @@ fn evaluate_session(app: AppHandle, ticket: String, session: String) -> Result<(
 }
 
 #[tauri::command(async)]
-fn suggest_fix(app: AppHandle, safa: State<Safa>, path: String, error: String) -> Result<Value, String> {
-    let (dir, repo) = safa.folder(&path)?;
+fn suggest_fix(app: AppHandle, snow: State<Snow>, path: String, error: String) -> Result<Value, String> {
+    let (dir, repo) = snow.folder(&path)?;
     let claude = claude_dir(&app)?;
     let found = skills::list(&dir, Path::new(&repo.path), &claude);
     let global = std::fs::read_to_string(claude.join("CLAUDE.md")).unwrap_or_default();
-    safa.service.call("fix.suggest", json!({ "path": dir, "error": error, "skills": found, "text": global }))
+    snow.service.call("fix.suggest", json!({ "path": dir, "error": error, "skills": found, "text": global }))
 }
 
 #[tauri::command(async)]
-fn save_fix(app: AppHandle, safa: State<Safa>, path: String, file: String, old: String, new: String) -> Result<(), String> {
-    safa.fixes.save(&safa.folder(&path)?.0, &claude_dir(&app)?, &file, &old, &new)
+fn save_fix(app: AppHandle, snow: State<Snow>, path: String, file: String, old: String, new: String) -> Result<(), String> {
+    snow.fixes.save(&snow.folder(&path)?.0, &claude_dir(&app)?, &file, &old, &new)
 }
 
 #[tauri::command(async)]
-fn undo_fix(app: AppHandle, safa: State<Safa>, path: String, file: String) -> Result<(), String> {
-    safa.fixes.undo(&safa.folder(&path)?.0, &claude_dir(&app)?, &file)
+fn undo_fix(app: AppHandle, snow: State<Snow>, path: String, file: String) -> Result<(), String> {
+    snow.fixes.undo(&snow.folder(&path)?.0, &claude_dir(&app)?, &file)
 }
 
 #[tauri::command(async)]
-fn list_outputs(safa: State<Safa>, ticket: String) -> Vec<sessions::Item> {
-    sessions::outputs(&safa.sessions(), &ticket)
+fn list_outputs(snow: State<Snow>, ticket: String) -> Vec<sessions::Item> {
+    sessions::outputs(&snow.sessions(), &ticket)
 }
 
 #[tauri::command(async)]
-fn read_output(safa: State<Safa>, ticket: String, session: String, file: String) -> Result<String, String> {
-    sessions::read_output(&safa.sessions(), &ticket, &session, &file)
+fn read_output(snow: State<Snow>, ticket: String, session: String, file: String) -> Result<String, String> {
+    sessions::read_output(&snow.sessions(), &ticket, &session, &file)
 }
 
 #[tauri::command(async)]
-fn session_report(safa: State<Safa>, ticket: String, session: String) -> Result<sessions::Report, String> {
-    sessions::report(&safa.sessions(), &ticket, &session)
+fn session_report(snow: State<Snow>, ticket: String, session: String) -> Result<sessions::Report, String> {
+    sessions::report(&snow.sessions(), &ticket, &session)
 }
 
 #[tauri::command(async)]
-fn open_output_folder(app: AppHandle, safa: State<Safa>, ticket: String, session: String) -> Result<(), String> {
-    let dir = sessions::folder(&safa.sessions(), &ticket, &session)?.join("output");
+fn open_output_folder(app: AppHandle, snow: State<Snow>, ticket: String, session: String) -> Result<(), String> {
+    let dir = sessions::folder(&snow.sessions(), &ticket, &session)?.join("output");
     app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
-fn attach_output(safa: State<Safa>, ticket: String, session: String, file: String) -> Result<(), String> {
-    let path = sessions::output_file(&safa.sessions(), &ticket, &session, &file)?;
-    safa.service.call("ticket.attach", json!({ "key": ticket, "path": path })).map(drop)
+fn attach_output(snow: State<Snow>, ticket: String, session: String, file: String) -> Result<(), String> {
+    let path = sessions::output_file(&snow.sessions(), &ticket, &session, &file)?;
+    snow.service.call("ticket.attach", json!({ "key": ticket, "path": path })).map(drop)
 }
 
 #[tauri::command(async)]
-fn term_write(safa: State<Safa>, id: u32, text: String) -> Result<(), String> {
-    safa.terminals.write(id, &text)
+fn term_write(snow: State<Snow>, id: u32, text: String) -> Result<(), String> {
+    snow.terminals.write(id, &text)
 }
 
 #[tauri::command(async)]
-fn term_resize(safa: State<Safa>, id: u32, cols: u16, rows: u16) {
-    safa.terminals.resize(id, cols, rows)
+fn term_resize(snow: State<Snow>, id: u32, cols: u16, rows: u16) {
+    snow.terminals.resize(id, cols, rows)
 }
 
 #[tauri::command(async)]
-fn term_close(safa: State<Safa>, id: u32) {
-    safa.terminals.close(id)
+fn term_close(snow: State<Snow>, id: u32) {
+    snow.terminals.close(id)
 }
 
 #[tauri::command(async)]
 fn open_link(app: AppHandle, url: String) -> Result<(), String> {
     if !url.starts_with("https://") {
-        return Err("Safa opens https links only.".into());
+        return Err("Snow opens https links only.".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
@@ -514,7 +520,7 @@ fn notify(app: &AppHandle, items: &Value) {
     let (title, body) = if items.len() == 1 {
         (format!("{} is waiting for you", first["who"].as_str().unwrap_or("Someone")), first["ask"].as_str().unwrap_or_default().to_string())
     } else {
-        (format!("{} new things need you", items.len()), "Open Safa to see them.".to_string())
+        (format!("{} new things need you", items.len()), "Open Snow to see them.".to_string())
     };
     announce(app, &title, &body);
 }
@@ -522,6 +528,9 @@ fn notify(app: &AppHandle, items: &Value) {
 fn announce(app: &AppHandle, title: &str, body: &str) {
     let _ = app.notification().builder().title(title).body(body).show();
 }
+
+/// How it went to bring over the data of Safa.
+struct BroughtOver(Result<(), String>);
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let dir = app.path().app_data_dir()?;
@@ -537,7 +546,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     })?;
     let path = tools::shell_path();
     let (secrets, problem) = settings::read_secrets();
-    let safa = Safa {
+    let problem = app.state::<BroughtOver>().0.clone().err().or(problem);
+    let snow = Snow {
         tools: tools::find(&path),
         path,
         settings: Mutex::new(settings::load(&dir.join("settings.json"))),
@@ -550,20 +560,20 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         problem: Mutex::new(problem),
         dir,
     };
-    safa.configure()?;
-    sessions::tidy(&safa.sessions());
-    app.manage(safa);
+    snow.configure()?;
+    sessions::tidy(&snow.sessions());
+    app.manage(snow);
     watch_sessions(app.handle().clone());
 
     // With a tray icon, closing the window keeps the scheduled checks running.
     let menu = Menu::with_items(
         app,
-        &[&MenuItem::with_id(app, "open", "Open Safa", true, None::<&str>)?, &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?],
+        &[&MenuItem::with_id(app, "open", "Open Snow", true, None::<&str>)?, &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?],
     )?;
     let icon = app.default_window_icon().cloned().ok_or("no icon")?;
     let tray = TrayIconBuilder::new()
         .icon(icon)
-        .tooltip("Safa")
+        .tooltip("Snow")
         .menu(&menu)
         .on_menu_event(|app, e| match e.id.as_ref() {
             "open" => show(app),
@@ -588,6 +598,16 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        // A plugin, because `setup` runs after the window has made the new data
+        // folder. After the one above, so that only one Snow does this.
+        .plugin(
+            tauri::plugin::Builder::<_, ()>::new("moved")
+                .setup(|app, _| {
+                    app.manage(BroughtOver(moved::bring_over(&app.path().app_data_dir()?)));
+                    Ok(())
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
@@ -634,13 +654,13 @@ pub fn run() {
             open_link
         ])
         .build(tauri::generate_context!())
-        .expect("Safa could not start")
+        .expect("Snow could not start")
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                if let Some(safa) = app.try_state::<Safa>() {
-                    safa.evals.closing.store(true, std::sync::atomic::Ordering::Relaxed);
-                    safa.terminals.close_all();
-                    safa.service.stop();
+                if let Some(snow) = app.try_state::<Snow>() {
+                    snow.evals.closing.store(true, std::sync::atomic::Ordering::Relaxed);
+                    snow.terminals.close_all();
+                    snow.service.stop();
                 }
             }
         });

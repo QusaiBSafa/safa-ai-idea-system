@@ -155,7 +155,7 @@ func (a *App) autoSee(id string) {
 	err := a.save()
 	a.mu.Unlock()
 	if err != nil {
-		a.emit("problem", "Safa could not save the review on this computer: "+err.Error())
+		a.emit("problem", "Snow could not save the review on this computer: "+err.Error())
 	}
 }
 
@@ -201,7 +201,7 @@ func (a *App) autoReview() {
 }
 
 // autoAct follows the user's rules after a review. The AI's own decision never
-// posts anything; it can only keep Safa from approving.
+// posts anything; it can only keep Snow from approving.
 func (a *App) autoAct(ctx context.Context, p PullRequest) {
 	id := prKey(p)
 	a.mu.Lock()
@@ -233,7 +233,7 @@ func (a *App) autoPost(ctx context.Context, p PullRequest, s AutoReview, r Revie
 			all[i] = i
 		}
 		if err := a.post(ctx, id, all); err != nil {
-			return "Safa could not post all comments: " + err.Error() + " Waiting for you."
+			return "Snow could not post all comments: " + err.Error() + " Waiting for you."
 		}
 		said = "Comments posted. "
 	}
@@ -280,7 +280,7 @@ func (a *App) autoDone(p PullRequest, result string) {
 	err := a.save()
 	a.mu.Unlock()
 	if err != nil {
-		a.emit("problem", "Safa could not save the review on this computer: "+err.Error())
+		a.emit("problem", "Snow could not save the review on this computer: "+err.Error())
 	}
 	a.emit("state", a.state())
 	a.emit("notice", map[string]string{"title": "Auto review of #" + itoa(p.Number), "body": p.Title + ". " + result})

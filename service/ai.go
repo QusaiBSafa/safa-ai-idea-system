@@ -121,7 +121,7 @@ func claudeArgs(o askOptions) []string {
 	return args
 }
 
-// runAI starts the program. It signs in by itself: Safa never reads its login.
+// runAI starts the program. It signs in by itself: Snow never reads its login.
 // The prompt goes in on standard input, so message text never becomes part of a
 // command line.
 func (a *App) runAI(ctx context.Context, cfg Config, prompt string, o askOptions) (aiAnswer, error) {
@@ -132,7 +132,7 @@ func (a *App) runAI(ctx context.Context, cfg Config, prompt string, o askOptions
 	title := aiTitle(r.ai)
 	bin := cfg.Tools[r.ai]
 	if bin == "" {
-		return r, fmt.Errorf("%s was not found on this computer. Install it, then restart Safa.", title)
+		return r, fmt.Errorf("%s was not found on this computer. Install it, then restart Snow.", title)
 	}
 	args := claudeArgs(o)
 	if r.ai == "codex" {
@@ -150,7 +150,7 @@ func (a *App) runAI(ctx context.Context, cfg Config, prompt string, o askOptions
 	cmd.Env = aiEnv(os.Environ(), cfg)
 	if o.task != nil {
 		// Git sends every push to a place that does not exist, also from scripts.
-		cmd.Env = append(cmd.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=url.safa-does-not-push://.pushInsteadOf", "GIT_CONFIG_VALUE_0=", "GIT_TERMINAL_PROMPT=0")
+		cmd.Env = append(cmd.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=url.snow-does-not-push://.pushInsteadOf", "GIT_CONFIG_VALUE_0=", "GIT_TERMINAL_PROMPT=0")
 	}
 	cmd.Stdin = strings.NewReader(prompt)
 	cmd.WaitDelay = 5 * time.Second
@@ -165,7 +165,7 @@ func (a *App) runAI(ctx context.Context, cfg Config, prompt string, o askOptions
 		problem = r.readClaude(out.String())
 	}
 	if ctx.Err() == context.DeadlineExceeded {
-		return r, fmt.Errorf("%s took more than %d minutes, so Safa stopped it.", title, int(o.limit.Minutes()))
+		return r, fmt.Errorf("%s took more than %d minutes, so Snow stopped it.", title, int(o.limit.Minutes()))
 	}
 	if err != nil || problem != "" {
 		detail := problem

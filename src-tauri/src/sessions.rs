@@ -127,8 +127,8 @@ fn word(path: &Path) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
-/// The commands that run `safad hook` for each event of one session, and
-/// `safad status` for its status line, which knows the tokens and the limits.
+/// The commands that run `snowd hook` for each event of one session, and
+/// `snowd status` for its status line, which knows the tokens and the limits.
 pub fn hook_settings(program: &Path, record: &Path) -> Value {
     let events = record.join("events.jsonl");
     let hooks = serde_json::json!([{ "hooks": [{ "type": "command", "command": program, "args": ["hook", events], "timeout": 5 }] }]);
@@ -263,7 +263,7 @@ pub fn create(root: &Path, ticket: &str, name: &str, path: &str, prompt: &str, a
     check_ticket(ticket)?;
     let id = uuid::Uuid::new_v4().to_string();
     let dir = folder(root, ticket, &id)?;
-    fs::create_dir_all(dir.join("output")).map_err(|e| format!("Safa could not make a folder for this session: {e}"))?;
+    fs::create_dir_all(dir.join("output")).map_err(|e| format!("Snow could not make a folder for this session: {e}"))?;
     let (point, before) = crate::files::snapshot(Path::new(path));
     let meta = Meta { id: id.clone(), ticket: ticket.into(), name: name.into(), path: path.into(), prompt: prompt.trim().into(), ai: ai.into(), point, before, started_at: now(), ..Default::default() };
     write_meta(&dir, &meta)?;
@@ -289,7 +289,7 @@ pub fn of_ticket(root: &Path, ticket: &str) -> Vec<(Meta, PathBuf)> {
     list
 }
 
-/// Run at start: no session outlives Safa, and old ones are deleted.
+/// Run at start: no session outlives Snow, and old ones are deleted.
 pub fn tidy(root: &Path) {
     for ticket in fs::read_dir(root).into_iter().flatten().flatten() {
         for entry in fs::read_dir(ticket.path()).into_iter().flatten().flatten() {
@@ -427,7 +427,7 @@ fn base64(bytes: &[u8]) -> String {
 /// The full path of one output file.
 pub fn output_file(root: &Path, ticket: &str, id: &str, file: &str) -> Result<PathBuf, String> {
     if image_type(file).is_none() && !["md", "txt"].contains(&extension(file).as_str()) {
-        return Err("Safa shows images and text documents only.".into());
+        return Err("Snow shows images and text documents only.".into());
     }
     let full = inside(&folder(root, ticket, id)?.join("output"), file)?;
     if !fs::metadata(&full).is_ok_and(|m| m.is_file()) {
@@ -478,10 +478,10 @@ mod tests {
         assert!(found.asking && found.running && found.ready && found.eval.is_none());
         ended(&dir, 0);
         assert!(!list(tmp.path(), "PAY-1", 900_000)[0].asking);
-        let hooks = hook_settings(Path::new("/a b/safad"), Path::new("/it's/1"));
+        let hooks = hook_settings(Path::new("/a b/snowd"), Path::new("/it's/1"));
         assert_eq!(hooks["hooks"]["Stop"][0]["hooks"][0]["args"][0], "hook");
         #[cfg(unix)]
-        assert_eq!(hooks["statusLine"]["command"], r"'/a b/safad' status '/it'\''s/1'");
+        assert_eq!(hooks["statusLine"]["command"], r"'/a b/snowd' status '/it'\''s/1'");
     }
 
     #[test]

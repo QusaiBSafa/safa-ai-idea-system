@@ -353,7 +353,7 @@ func toADF(text string) map[string]any {
 func (j *jira) attach(ctx context.Context, key, file string) error {
 	info, err := os.Stat(file)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 10<<20 {
-		return errors.New("Safa can attach files of up to 10 MB.")
+		return errors.New("Snow can attach files of up to 10 MB.")
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {

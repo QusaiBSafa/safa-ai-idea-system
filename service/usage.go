@@ -39,8 +39,8 @@ type Limit struct {
 	Resets time.Time `json:"resets"`
 }
 
-// Account is what Safa last heard about a plan. The limits come with answers of
-// the AI, so Safa never signs in or asks for them by itself.
+// Account is what Snow last heard about a plan. The limits come with answers of
+// the AI, so Snow never signs in or asks for them by itself.
 type Account struct {
 	AI     string    `json:"ai"`
 	Plan   string    `json:"plan"`
@@ -53,7 +53,7 @@ const (
 	weekly    = "Weekly limit"
 )
 
-// spent is one answer that Safa asked for in the background.
+// spent is one answer that Snow asked for in the background.
 type spent struct {
 	At     time.Time `json:"at"`
 	Name   string    `json:"name"`
@@ -100,7 +100,7 @@ type usageFile struct {
 	Ledger   []spent            `json:"ledger"`
 }
 
-// record is one terminal session that Safa started.
+// record is one terminal session that Snow started.
 type record struct {
 	dir      string
 	meta     recordMeta
@@ -196,7 +196,7 @@ func (a *App) spend(cfg Config, name, unit string, r aiAnswer) {
 	u.save(cfg.DataDir, now)
 }
 
-// current forgets windows that were reset since Safa heard of them.
+// current forgets windows that were reset since Snow heard of them.
 func (acc Account) current(now time.Time) Account {
 	acc.Limits = slices.Clone(acc.Limits)
 	for i, l := range acc.Limits {
@@ -303,7 +303,7 @@ func globEscape(dir string) string {
 	return strings.NewReplacer(`\`, `\\`, "[", `\[`, "*", `\*`, "?", `\?`).Replace(dir)
 }
 
-// statusFile is what "safad status" keeps of Claude Code's status line.
+// statusFile is what "snowd status" keeps of Claude Code's status line.
 type statusFile struct {
 	At          time.Time `json:"at"`
 	Transcripts []string  `json:"transcripts"` // more than one after /clear

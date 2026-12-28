@@ -3,12 +3,12 @@ import { useState, type ReactNode } from "react";
 import { api, service, type ServiceName, type Settings } from "./api";
 import { scheduleOptions } from "./CatchUp";
 import { closeTerminal, openTerminal, useSessions } from "./terminals";
-import { Action, Choice, Dialog, Terminals, useSafa } from "./ui";
+import { Action, Choice, Dialog, Terminals, useSnow } from "./ui";
 
 const HELP = "https://github.com/QusaiBSafa/safa-ai-idea-system/blob/main/docs/connect.md";
 
 export function Connect() {
-  const { settings, saveSettings, connected, tools, run, reload, go } = useSafa();
+  const { settings, saveSettings, connected, tools, run, reload, go } = useSnow();
   const [login, setLogin] = useState(false);
   const [aiKey, setAiKey] = useState("");
   const codex = settings.ai === "codex";
@@ -19,10 +19,10 @@ export function Connect() {
   return (
     <div className="connect">
       <div className="pitch">
-        <div className="word">Safa</div>
+        <div className="word">Snow</div>
         <h1>Connect your work once. Ship from one window.</h1>
-        <p>Safa reads your tickets, messages and pull requests, then shows what needs you.</p>
-        <p>Your tokens stay in this computer's keychain. Safa never sends or pushes anything without asking you. The one exception is auto review, if you set it to post.</p>
+        <p>Snow reads your tickets, messages and pull requests, then shows what needs you.</p>
+        <p>Your tokens stay in this computer's keychain. Snow never sends or pushes anything without asking you. The one exception is auto review, if you set it to post.</p>
       </div>
       <main>
         <section>
@@ -40,8 +40,8 @@ export function Connect() {
               <b>{found ? `${program} is installed` : `${program} is not installed`}</b>
               <p>
                 {found
-                  ? `Sign in inside ${program}. Safa never sees your password. What you ask it to do counts toward your ${settings.aiAuth === "key" ? "API account" : "plan"}.`
-                  : `Safa works without it, but drafts and workflow steps need it. Install it, then restart Safa.`}
+                  ? `Sign in inside ${program}. Snow never sees your password. What you ask it to do counts toward your ${settings.aiAuth === "key" ? "API account" : "plan"}.`
+                  : `Snow works without it, but drafts and workflow steps need it. Install it, then restart Snow.`}
               </p>
             </div>
             <Choice
@@ -105,7 +105,7 @@ export function Connect() {
 
         <section>
           <h2>Add your repositories</h2>
-          <p className="quiet">Safa creates worktrees beside them, and finds their pull requests.</p>
+          <p className="quiet">Snow creates worktrees beside them, and finds their pull requests.</p>
           <ul className="tools">
             {settings.repos.map((r) => (
               <li key={r.path}>
@@ -123,7 +123,7 @@ export function Connect() {
                       })
                     }
                   >
-                    Remove from Safa
+                    Remove from Snow
                   </Action>
                 </div>
               </li>
@@ -147,7 +147,7 @@ export function Connect() {
           <div>
             <h2>Set your catch-up</h2>
             <p className="quiet">
-              {{ hourly: "Safa checks every hour while it is running.", daily: "Safa checks once a day while it is running.", manual: "Safa checks when you press Check now." }[settings.schedule]}
+              {{ hourly: "Snow checks every hour while it is running.", daily: "Snow checks once a day while it is running.", manual: "Snow checks when you press Check now." }[settings.schedule]}
             </p>
           </div>
           {settings.schedule === "daily" && (
@@ -156,7 +156,7 @@ export function Connect() {
               <input type="time" value={settings.dailyAt} onChange={(e) => e.target.value && set({ dailyAt: e.target.value })} />
             </label>
           )}
-          <Choice label="How often Safa checks" value={settings.schedule} options={scheduleOptions} onChange={(schedule) => set({ schedule })} />
+          <Choice label="How often Snow checks" value={settings.schedule} options={scheduleOptions} onChange={(schedule) => set({ schedule })} />
         </section>
 
         <div className="line">
@@ -198,7 +198,7 @@ function Login({ close }: { close: () => void }) {
 }
 
 function Tool({ name, title, about, secret, hint, site, email }: { name: ServiceName; title: string; about: string; secret: string; hint: string; site?: boolean; email?: boolean }): ReactNode {
-  const { connected, settings, state, run, reload } = useSafa();
+  const { connected, settings, state, run, reload } = useSnow();
   const saved = name === "jira" ? settings.jira : settings.bitbucket;
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState(site ? saved.url : "");

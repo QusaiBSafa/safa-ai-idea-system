@@ -18,14 +18,14 @@ pub fn shell_path() -> String {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let out = Command::new(shell).args(["-ilc", "printf '\\n__SAFA__%s__SAFA__' \"$PATH\""]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+        let out = Command::new(shell).args(["-ilc", "printf '\\n__SNOW__%s__SNOW__' \"$PATH\""]).stdin(Stdio::null()).stderr(Stdio::null()).output();
         let _ = tx.send(out);
     });
     let text = match rx.recv_timeout(Duration::from_secs(5)) {
         Ok(Ok(out)) => String::from_utf8_lossy(&out.stdout).into_owned(),
         _ => return current,
     };
-    match text.split("__SAFA__").nth(1) {
+    match text.split("__SNOW__").nth(1) {
         Some(p) if !p.is_empty() => p.to_string(),
         _ => current,
     }
@@ -79,7 +79,7 @@ fn additions(run: &Run) -> String {
     let out = run.output.display();
     if !run.reproduce {
         return format!(
-            "Commit your work when it is ready. Do not push, open pull requests or post messages: I do that in Safa.\n\
+            "Commit your work when it is ready. Do not push, open pull requests or post messages: I do that in Snow.\n\
              Save any plan, report or other document as a Markdown file in {out}."
         );
     }
@@ -103,7 +103,7 @@ fn edit_rule(dir: &Path) -> String {
     format!("Edit(/{path}/**)")
 }
 
-/// How to open a workflow step in a terminal. Pushing is left to Safa's own
+/// How to open a workflow step in a terminal. Pushing is left to Snow's own
 /// button: Claude Code is told not to push, and Codex's sandbox has no network.
 pub fn step(ai: &str, tools: &BTreeMap<String, String>, prompt: &str, run: &Run) -> Result<Launch, String> {
     let program = program(ai, tools)?;
@@ -114,7 +114,7 @@ pub fn step(ai: &str, tools: &BTreeMap<String, String>, prompt: &str, run: &Run)
     // A .cmd file on Windows goes through a command line that could run parts of the prompt.
     let ext = program.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if ext == "cmd" || ext == "bat" {
-        return Err("Safa needs the version of this program that is installed with its own installer, not with npm.".into());
+        return Err("Snow needs the version of this program that is installed with its own installer, not with npm.".into());
     }
     let output = run.output.to_string_lossy().into_owned();
     let args = if ai == "codex" {
@@ -162,7 +162,7 @@ pub fn login(ai: &str, tools: &BTreeMap<String, String>) -> Result<Launch, Strin
 
 fn program(ai: &str, tools: &BTreeMap<String, String>) -> Result<PathBuf, String> {
     let (key, title) = if ai == "codex" { ("codex", "Codex") } else { ("claude", "Claude Code") };
-    tools.get(key).map(PathBuf::from).ok_or(format!("{title} was not found on this computer. Install it, then restart Safa."))
+    tools.get(key).map(PathBuf::from).ok_or(format!("{title} was not found on this computer. Install it, then restart Snow."))
 }
 
 #[cfg(test)]

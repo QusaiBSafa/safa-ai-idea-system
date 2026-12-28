@@ -2,10 +2,10 @@ import { useState } from "react";
 import { service, type Ticket } from "./api";
 import { clock, nextFor, openTree, prFor, prLabel } from "./logic";
 import { useSessions } from "./terminals";
-import { Action, Icon, useSafa } from "./ui";
+import { Action, Icon, useSnow } from "./ui";
 
 export function Tickets() {
-  const { state, trees, work, go, connected, run } = useSafa();
+  const { state, trees, work, go, connected, run } = useSnow();
   const [asking, setAsking] = useState(false);
   // The tickets that were listed before the last refresh, to mark the new ones.
   const [before, setBefore] = useState<Set<string>>();

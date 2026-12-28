@@ -58,11 +58,11 @@ test("the form says what will happen", () => {
   expect(formTime(f, now)).toBeUndefined();
   expect(formSummary(f, "claude", now)).toBe("");
   f = { ...f, when: "today" };
-  expect(plain(formSummary(f, "claude", now))).toBe("Safa reminds you today at 3:00 PM.");
+  expect(plain(formSummary(f, "claude", now))).toBe("Snow reminds you today at 3:00 PM.");
   f = letAI({ ...f, when: "pick", date: "2027-01-18", time: "09:00", repeat: "week" });
   expect(f.prompt).toBe("Find old flags.");
   expect(plain(formSummary(f, "claude", now))).toBe(
-    "Claude does this every Monday at 9:00 AM. The first run is on Monday. If Safa is closed then, it runs when you next open Safa. Claude never pushes code or posts messages by itself.",
+    "Claude does this every Monday at 9:00 AM. The first run is on Monday. If Snow is closed then, it runs when you next open Snow. Claude never pushes code or posts messages by itself.",
   );
   expect(formProblem(f, now)).toBe("");
   expect(formProblem({ ...f, title: " " }, now)).not.toBe("");

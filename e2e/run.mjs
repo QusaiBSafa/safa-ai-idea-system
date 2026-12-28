@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { start } from "./services.mjs";
 
-const home = process.env.SAFA_E2E_HOME;
-const shots = resolve(process.env.SAFA_E2E_SHOTS ?? "e2e/shots");
+const home = process.env.SNOW_E2E_HOME;
+const shots = resolve(process.env.SNOW_E2E_SHOTS ?? "e2e/shots");
 const PORT = 8931;
 const sh = (cmd, args, cwd = home) => execFileSync(cmd, args, { cwd, encoding: "utf8" }).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -126,8 +126,8 @@ chmodSync(join(bin, "claude"), 0o755);
 writeFileSync(join(home, ".profile"), `PATH="${bin}:$PATH"\n`);
 
 const { server, sent } = await start(PORT);
-const app = resolve("src-tauri/target/debug/safa");
-const driver = spawn("tauri-driver", [], { stdio: "inherit", env: { ...process.env, SAFA_TEST: "1", SAFA_TEST_SERVER: `http://127.0.0.1:${PORT}`, SHELL: "/bin/sh", PATH: `${bin}:${process.env.PATH}` } });
+const app = resolve("src-tauri/target/debug/snow");
+const driver = spawn("tauri-driver", [], { stdio: "inherit", env: { ...process.env, SNOW_TEST: "1", SNOW_TEST_SERVER: `http://127.0.0.1:${PORT}`, SHELL: "/bin/sh", PATH: `${bin}:${process.env.PATH}` } });
 
 async function call(method, path, body) {
   const res = await fetch(`http://127.0.0.1:4444${path}`, { method, body: body && JSON.stringify(body) });
@@ -181,7 +181,7 @@ try {
   const open = async () => {
     const s = await call("POST", "/session", { capabilities: { alwaysMatch: { "tauri:options": { application: app } } } });
     session = `/session/${s.sessionId}`;
-    await call("POST", `${session}/window/rect`, { width: Number(process.env.SAFA_E2E_WIDTH ?? 1440), height: Number(process.env.SAFA_E2E_HEIGHT ?? 900) }).catch(() => {});
+    await call("POST", `${session}/window/rect`, { width: Number(process.env.SNOW_E2E_WIDTH ?? 1440), height: Number(process.env.SNOW_E2E_HEIGHT ?? 900) }).catch(() => {});
   };
   await open();
 
@@ -402,7 +402,7 @@ try {
 
   // The account, and the tokens of a ticket.
   await press("Claude, Max plan");
-  await see("Tokens used in Safa today");
+  await see("Tokens used in Snow today");
   await see("63% used");
   await shot("27-account");
   await press("Close", ".accounts");
@@ -437,8 +437,8 @@ try {
   await call("DELETE", session);
   await sleep(1000);
 
-  // A reminder that came while Safa was closed, and a limit that is reached.
-  const data = join(home, "data/io.github.qusaibsafa.safa");
+  // A reminder that came while Snow was closed, and a limit that is reached.
+  const data = join(home, "data/io.github.qusaibsafa.snow");
   const tasks = JSON.parse(readFileSync(join(data, "tasks.json"), "utf8"));
   const at = (hours) => new Date(Date.now() + hours * 36e5).toISOString();
   tasks[0].at = at(-0.1);
@@ -470,6 +470,31 @@ try {
   await press("ChatGPT, Plus plan");
   await see("Use this one");
   await shot("34-chatgpt");
+  await call("DELETE", session);
+  await sleep(1000);
+
+  // The first start after the app was renamed: only Safa has data and tokens.
+  const old = join(home, "data/io.github.qusaibsafa.safa");
+  renameSync(data, old);
+  const secret = (...args) => execFileSync("secret-tool", args, { encoding: "utf8" });
+  const owner = (app, name) => ["service", app, "username", name, "target", "default", "application", "rust-keyring"];
+  const names = ["slack", "jira", "bitbucket"];
+  for (const name of names) {
+    const token = secret("lookup", ...owner("Snow", name));
+    execFileSync("secret-tool", ["store", "--label", name, ...owner("Safa", name)], { input: token });
+    secret("clear", ...owner("Snow", name));
+  }
+  await open();
+  await see("ChatGPT, Plus plan", 30);
+  await press("My tasks");
+  await see("Find feature flags that nobody uses");
+  await press("Connections");
+  await see("payments-api");
+  // The stand-in for Bitbucket does not know every address, so a check may say "Problem" there.
+  await until("the tokens of Safa", () => js(`return [...document.querySelectorAll("button")].filter((b) => b.innerText === "Disconnect").length === 3`));
+  await shot("35-from-safa");
+  for (const name of names) assert.equal(secret("lookup", ...owner("Snow", name)), secret("lookup", ...owner("Safa", name)));
+  assert(existsSync(join(old, "tasks.json")), "Safa keeps its data");
   await call("DELETE", session);
   console.log("The app works from catch-up to pull request.");
 } finally {

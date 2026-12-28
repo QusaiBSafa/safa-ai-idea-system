@@ -53,7 +53,7 @@ type ReviewOptions struct {
 const (
 	maxDiff     = 300_000
 	maxReviews  = 3
-	treePrefix  = "safa-review-"
+	treePrefix  = "snow-review-"
 	reviewLimit = 10 * time.Minute
 )
 
@@ -128,7 +128,7 @@ func (a *App) update(id string, change func(r *Review)) {
 	err := a.save()
 	a.mu.Unlock()
 	if err != nil {
-		a.emit("problem", "Safa could not save the review on this computer: "+err.Error())
+		a.emit("problem", "Snow could not save the review on this computer: "+err.Error())
 	}
 	a.emit("state", a.state())
 }
@@ -195,7 +195,7 @@ func (a *App) change(ctx context.Context, cfg Config, p PullRequest) (change, er
 		return change{}, err
 	}
 	if after, err := h.head(ctx, p.Repo, p.Number); err != nil || after != head {
-		return change{}, errors.New("The pull request changed while Safa was reading it. Try again.")
+		return change{}, errors.New("The pull request changed while Snow was reading it. Try again.")
 	}
 	c := change{head: head, diff: diff, cut: len([]rune(diff)) > maxDiff}
 	if c.cut {
@@ -339,7 +339,7 @@ func reviewPrompt(p PullRequest, wish, diff string, cut, local bool) string {
 }
 
 func parseReview(answer string) (*Review, error) {
-	bad := errors.New("The answer was not a review that Safa can read. Try again.")
+	bad := errors.New("The answer was not a review that Snow can read. Try again.")
 	from, to := strings.Index(answer, "{"), strings.LastIndex(answer, "}")
 	if from < 0 || to < from {
 		return nil, bad
@@ -477,7 +477,7 @@ func (a *App) send(ctx context.Context, id string, post func(context.Context, co
 	}
 	if a.posting[id] { // a second press must not post twice
 		a.mu.Unlock()
-		return errors.New("Safa is posting to this pull request already.")
+		return errors.New("Snow is posting to this pull request already.")
 	}
 	a.posting[id] = true
 	r := *stored

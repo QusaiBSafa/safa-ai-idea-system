@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { api, service, type Skill, type Step, type Ticket, type TicketDetail } from "./api";
 import { skillPrompt } from "./logic";
-import { Action, Icon, usePoll, useSafa } from "./ui";
+import { Action, Icon, usePoll, useSnow } from "./ui";
 
 export function Skills({ ticket, repo, path, start }: { ticket: Ticket; repo: string; path: string; start: (s: Step) => Promise<unknown> | void }) {
-  const { work, saveWork, run, settings } = useSafa();
+  const { work, saveWork, run, settings } = useSnow();
   const [skills, setSkills] = useState<Skill[]>();
   const [description, setDescription] = useState("");
   const [query, setQuery] = useState("");

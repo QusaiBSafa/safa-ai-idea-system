@@ -107,13 +107,13 @@ func (a *App) loadTasks() {
 		kept := a.tasksFile() + ".unreadable"
 		os.Rename(a.tasksFile(), kept)
 		a.tasks = nil
-		go a.emit("problem", "Safa could not read your tasks. The file is kept at "+kept+".")
+		go a.emit("problem", "Snow could not read your tasks. The file is kept at "+kept+".")
 		return
 	}
 	a.tasks = slices.DeleteFunc(a.tasks, func(t *Task) bool { return t == nil })
 	for _, t := range a.tasks {
 		if r := t.last(); r != nil && r.Status == "busy" {
-			r.Status, r.End, r.Error = "failed", a.now().UTC(), "Safa closed while this was running."
+			r.Status, r.End, r.Error = "failed", a.now().UTC(), "Snow closed while this was running."
 		}
 	}
 }
@@ -183,7 +183,7 @@ func nextTime(at time.Time, repeat string, now time.Time) time.Time {
 		return time.Time{}
 	}
 	local := at.Local()
-	if days := int(now.Sub(at).Hours()/24) - 1; days > step { // skip the time that Safa was closed
+	if days := int(now.Sub(at).Hours()/24) - 1; days > step { // skip the time that Snow was closed
 		local = local.AddDate(0, 0, days/step*step)
 	}
 	for !local.After(now) || repeat == "weekday" && weekend(local) {
@@ -392,7 +392,7 @@ func (a *App) checkTasks(ctx context.Context) {
 		a.emit("state", a.state())
 	}
 	if err != nil {
-		a.emit("problem", "Safa could not save your tasks on this computer: "+err.Error())
+		a.emit("problem", "Snow could not save your tasks on this computer: "+err.Error())
 	}
 	slices.Sort(came)
 	came = slices.Compact(came)

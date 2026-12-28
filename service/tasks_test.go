@@ -89,7 +89,7 @@ func TestReminders(t *testing.T) {
 		t.Errorf("too early: %v", *events)
 	}
 	due := now.Add(15 * time.Minute)
-	*now = now.Add(2 * time.Hour) // Safa was closed, so it comes late
+	*now = now.Add(2 * time.Hour) // Snow was closed, so it comes late
 	a.checkTasks(context.Background())
 	a.checkTasks(context.Background())
 	if got := only(t, a); !got.Due.Equal(due) || !got.At.IsZero() || len(*events) != 1 || (*events)[0] != "Reminder: Ask Omar" {

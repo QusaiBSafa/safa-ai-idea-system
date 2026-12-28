@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// hookLine is what Safa keeps of one Claude Code hook event. The result of a
+// hookLine is what Snow keeps of one Claude Code hook event. The result of a
 // tool is not kept, because it can hold anything from the project. The one
 // exception is the end of a test run, which says whether the tests passed.
 type hookLine struct {
@@ -66,7 +66,7 @@ func runsTests(command string) bool {
 	return false
 }
 
-// hook runs as "safad hook <file>" from a session's settings. It adds one line
+// hook runs as "snowd hook <file>" from a session's settings. It adds one line
 // to the file. It prints nothing and never fails, so it cannot change what
 // Claude does.
 func hook(in io.Reader, file string, now time.Time) {

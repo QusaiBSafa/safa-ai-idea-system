@@ -69,7 +69,7 @@ func (a *App) workOn(ctx context.Context, cfg Config, t Task, said string) (Task
 		return r, true, until
 	}
 	if ctx.Err() == context.Canceled {
-		return fail(errors.New("Safa closed while this was running."))
+		return fail(errors.New("Snow closed while this was running."))
 	}
 	if err != nil {
 		r, _, _ = fail(err)

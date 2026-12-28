@@ -15,7 +15,7 @@ use std::{
 #[derive(Default)]
 pub struct Saved(Mutex<HashMap<PathBuf, (Option<String>, String)>>);
 
-const REFUSED: &str = "Safa only changes CLAUDE.md, skills, commands and the allow list in settings.";
+const REFUSED: &str = "Snow only changes CLAUDE.md, skills, commands and the allow list in settings.";
 
 fn allowed(relative: &str, global: bool) -> bool {
     let relative = if global { Some(relative) } else { relative.strip_prefix(".claude/") };
@@ -46,7 +46,7 @@ fn target(worktree: &Path, claude: &Path, file: &str) -> Result<PathBuf, String>
     let real = there.canonicalize().map_err(|_| REFUSED.to_string())?;
     let expected = root.canonicalize().map_err(|_| REFUSED.to_string())?.join(there.strip_prefix(root.canonicalize().map_err(|e| e.to_string())?).map_err(|_| REFUSED)?);
     if real != expected {
-        return Err(format!("{file} is a link to another file, so Safa does not change it."));
+        return Err(format!("{file} is a link to another file, so Snow does not change it."));
     }
     Ok(full)
 }
@@ -93,10 +93,10 @@ fn check_settings(before: &str, after: &str) -> Result<(), String> {
     let (old, old_allow) = parse(before)?;
     let (new, new_allow) = parse(after)?;
     if old != new {
-        return Err("Safa only changes the allow list in settings.".into());
+        return Err("Snow only changes the allow list in settings.".into());
     }
     if let Some(rule) = new_allow.iter().find(|r| !old_allow.contains(r) && too_broad(r)) {
-        return Err(format!("The rule \"{rule}\" allows too much, so Safa does not save it."));
+        return Err(format!("The rule \"{rule}\" allows too much, so Snow does not save it."));
     }
     Ok(())
 }
@@ -118,7 +118,7 @@ fn read(path: &Path) -> Result<Option<String>, String> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("Safa could not read that file: {e}")),
+        Err(e) => Err(format!("Snow could not read that file: {e}")),
     }
 }
 
@@ -134,7 +134,7 @@ impl Saved {
             fs::create_dir_all(path.parent().unwrap_or(worktree))?;
             fs::write(&path, &after)
         };
-        write().map_err(|e| format!("Safa could not save {file}: {e}"))?;
+        write().map_err(|e| format!("Snow could not save {file}: {e}"))?;
         self.0.lock().unwrap().insert(path, (before, after));
         Ok(())
     }
@@ -143,9 +143,9 @@ impl Saved {
     pub fn undo(&self, worktree: &Path, claude: &Path, file: &str) -> Result<(), String> {
         let path = target(worktree, claude, file)?;
         let mut saved = self.0.lock().unwrap();
-        let (before, after) = saved.get(&path).ok_or("Safa can only undo a change until it is closed. Edit the file yourself.")?;
+        let (before, after) = saved.get(&path).ok_or("Snow can only undo a change until it is closed. Edit the file yourself.")?;
         if read(&path)?.as_deref() != Some(after) {
-            return Err(format!("{file} has changed since, so Safa did not undo it."));
+            return Err(format!("{file} has changed since, so Snow did not undo it."));
         }
         match before {
             Some(text) => fs::write(&path, text),
