@@ -1,14 +1,9 @@
 import { useState } from "react";
 import { service, type Item } from "./api";
 import { ago, checkText, clock, headline } from "./logic";
+import { scheduleOptions } from "./setup";
 import { Action, Choice, Icon, useSnow } from "./ui";
 import { api } from "./api";
-
-export const scheduleOptions: ["hourly" | "daily" | "manual", string][] = [
-  ["hourly", "Every hour"],
-  ["daily", "Every day"],
-  ["manual", "Only when I ask"],
-];
 
 const groups: [Item["group"], string][] = [
   ["reply", "Needs your reply"],
@@ -31,7 +26,7 @@ export function CatchUp() {
           <h1>{headline(state.items)}</h1>
           <p>{state.syncing ? "Checking now…" : checkText(state.lastSync, state.nextSync)}</p>
         </div>
-        <Choice label="How often Snow checks" value={settings.schedule} options={scheduleOptions} onChange={(schedule) => saveSettings({ ...settings, schedule })} />
+        <Choice label="How often Snow checks" value={settings.schedule} options={scheduleOptions} onChange={(schedule) => saveSettings({ schedule })} />
         <button type="button" className="btn" disabled={state.syncing} onClick={() => run(() => service("sync"))}>
           <Icon name="refresh" />
           Check now
@@ -157,8 +152,8 @@ export function CheckErrors() {
           <b>{names[name as keyof typeof names]} could not be checked.</b> {text}
         </p>
       ))}
-      <button type="button" className="btn small" onClick={() => go({ name: "connect" })}>
-        Open Connections
+      <button type="button" className="btn small" onClick={() => go({ name: "settings", part: "tools" })}>
+        Open Settings
       </button>
     </div>
   );

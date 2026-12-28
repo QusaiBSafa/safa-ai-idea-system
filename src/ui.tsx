@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { Boot, Settings, State, Usage, Work, Worktree } from "./api";
 import { attach, closeTerminal, openTerminal, useSessions, type Session } from "./terminals";
 
-export type Screen = { name: "catchup" } | { name: "tickets" } | { name: "ticket"; key: string } | { name: "reviews" } | { name: "auto" } | { name: "tasks"; id?: string } | { name: "connect" };
+export type Screen = { name: "catchup" } | { name: "tickets" } | { name: "ticket"; key: string } | { name: "reviews" } | { name: "auto" } | { name: "tasks"; id?: string } | { name: "settings"; part?: SettingsPart } | { name: "connect" };
+export type SettingsPart = "show" | "ai" | "tools" | "repos" | "checks";
 
 /** The parts of a screen that can be collapsed to make the terminal larger. */
 export type Panel = "left" | "right" | "tokens";
@@ -12,6 +13,8 @@ export type Snow = Omit<Boot, "problem" | "state" | "work"> & {
   work: Record<string, Work>;
   trees: Worktree[];
   go: (s: Screen) => void;
+  /** Opens the first screen that is not hidden. */
+  home: () => void;
   /** Runs something that can fail, and shows the reason if it does. */
   run: <T>(task: () => Promise<T>) => Promise<T | undefined>;
   reload: () => Promise<void>;
@@ -19,14 +22,16 @@ export type Snow = Omit<Boot, "problem" | "state" | "work"> & {
   /** Shows that a worktree was closed, with a way back. */
   announceClosed: (key: string) => void;
   saveWork: (key: string, change: Work) => void;
-  saveSettings: (s: Settings) => void;
+  /** Changes these settings only. */
+  saveSettings: (change: Partial<Settings>) => void;
   /** Missing until Snow has read it. */
   usage?: Usage;
   shut: Record<Panel, boolean>;
   toggle: (p: Panel) => void;
   /** Uses the other AI, and goes back to this one at `until` if it is given. */
   switchAI: (ai: Settings["ai"], until?: string) => void;
-  say: (text: string) => void;
+  /** Shows a message for a while, with a way back if `undo` is given. */
+  say: (text: string, undo?: () => unknown) => void;
 };
 
 export const SnowContext = createContext<Snow>(null!);
@@ -35,7 +40,7 @@ export const useSnow = () => useContext(SnowContext);
 const paths = {
   inbox: "M4 13l3-8h10l3 8v6H4zM4 13h5l1 3h4l1-3h5",
   list: "M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1",
-  plug: "M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3",
+  sliders: "M4 7h10M18 7h2M4 17h2M10 17h10M18 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM10 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0z",
   branch: "M6 7v10M18 10c0 4-6 3-11 7M8 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM8 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM20 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0z",
   plus: "M12 5v14M5 12h14",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
@@ -190,7 +195,7 @@ export function Terminals({ path, place = path, empty, onShow }: { path: string;
         )}
       </div>
       <div className="term-box" ref={box}>
-        {!current && <p>{empty ?? (path ? "Open a terminal to work here, or run a workflow step." : "Add a repository in Connections to open a terminal here.")}</p>}
+        {!current && <p>{empty ?? (path ? "Open a terminal to work here, or run a workflow step." : "Add a repository in Settings to open a terminal here.")}</p>}
       </div>
     </div>
   );

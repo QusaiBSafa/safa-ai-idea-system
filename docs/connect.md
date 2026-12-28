@@ -1,6 +1,6 @@
 # Connect your tools
 
-Snow signs in to each service with a token that you create. Tokens are kept in your computer's own keychain, never in a file. To add one, open **Connections** in Snow and press the service's **Connect** button.
+Snow signs in to each service with a token that you create. Tokens are kept in your computer's own keychain, never in a file. To add one, open **Settings**, then **Jira and other tools** in Snow, and press the service's **Connect** button.
 
 At work, your Slack or Atlassian admin may need to approve the app or the token.
 

@@ -40,7 +40,7 @@ export function Reproduce({ ticket, repo, tree, showOutput }: { ticket: Ticket; 
     if (writing) return undefined;
     setWriting(true);
     const text = await run(async () => {
-      if (!repo) throw new Error("Add a repository in Connections first.");
+      if (!repo) throw new Error("Add a repository in Settings first.");
       return service<string>("reproduce.prompt", { key: ticket.key, repo });
     });
     if (text) saveWork(ticket.key, { reproduce: text });
@@ -59,7 +59,7 @@ export function Reproduce({ ticket, repo, tree, showOutput }: { ticket: Ticket; 
     return (
       <div className="stack reproduce">
         {title}
-        <p className="quiet">Reproducing needs Claude Code. Choose it in Connections.</p>
+        <p className="quiet">Reproducing needs Claude Code. Choose it in Settings.</p>
       </div>
     );
   const now = report?.of === session ? report.value : undefined;

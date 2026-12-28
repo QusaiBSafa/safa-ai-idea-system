@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -21,12 +22,17 @@ func planName(id string) string {
 	return string(r) + " plan"
 }
 
-// readPlan asks Claude Code for the name of the plan, once an hour. Codex writes
-// it with its limits.
+// readPlan asks Claude Code who is signed in, and for the name of the plan. It
+// does so once an hour, or once a minute until someone has signed in. Codex
+// writes its plan with its limits.
 func (a *App) readPlan(ctx context.Context, cfg Config) {
 	u, now := a.usage, a.now()
 	u.mu.Lock()
-	due := cfg.Tools["claude"] != "" && now.Sub(u.planAt) > time.Hour
+	wait := time.Hour
+	if !u.accounts["claude"].SignedIn {
+		wait = time.Minute
+	}
+	due := cfg.Tools["claude"] != "" && now.Sub(u.planAt) > wait
 	if due {
 		u.planAt = now
 	}
@@ -46,16 +52,27 @@ func (a *App) readPlan(ctx context.Context, cfg Config) {
 		cmd.Dir, cmd.Env = dir, aiEnv(os.Environ(), cfg)
 		out, _ := cmd.Output()
 		var s struct {
-			Plan string `json:"subscriptionType"`
+			SignedIn bool   `json:"loggedIn"`
+			Plan     string `json:"subscriptionType"`
 		}
-		if json.Unmarshal(out, &s) != nil || s.Plan == "" {
+		if json.Unmarshal(out, &s) != nil {
 			return
 		}
 		u.mu.Lock()
 		defer u.mu.Unlock()
 		acc := u.accounts["claude"]
-		acc.AI, acc.Plan = "claude", planName(s.Plan)
+		acc.AI, acc.SignedIn = "claude", s.SignedIn
+		if s.Plan != "" {
+			acc.Plan = planName(s.Plan)
+		}
 		u.accounts["claude"] = acc
 		u.save(cfg.DataDir, a.now())
 	})
+}
+
+// codexSignedIn looks for the file that "codex login" writes. Codex can keep it
+// in the keychain instead, and then this does not know.
+func codexSignedIn() bool {
+	info, err := os.Stat(filepath.Join(codexDir(), "auth.json"))
+	return err == nil && info.Size() > 0
 }

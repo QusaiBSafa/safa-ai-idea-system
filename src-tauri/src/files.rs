@@ -275,10 +275,7 @@ mod tests {
         fs::write(dir.join("node_modules/x.js"), "x").unwrap();
 
         let all = changed_files(&dir, "main", "base").unwrap();
-        assert_eq!(
-            kinds(&all),
-            [("added now.txt", "New"), ("gone.txt", "Deleted"), ("keys.go", "Changed"), ("logo.bin", "New"), ("نام new.txt", "Renamed")]
-        );
+        assert_eq!(kinds(&all), [("added now.txt", "New"), ("gone.txt", "Deleted"), ("keys.go", "Changed"), ("logo.bin", "New"), ("نام new.txt", "Renamed")]);
         assert_eq!((all[0].added, all[2].added, all[3].binary, all[4].old.as_str()), (2, 1, true, "old name.txt"));
         assert_eq!(kinds(&changed_files(&dir, "main", "commit").unwrap()), [("added now.txt", "New"), ("gone.txt", "Deleted"), ("logo.bin", "New")]);
 

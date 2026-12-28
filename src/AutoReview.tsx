@@ -12,7 +12,7 @@ export function AutoReview() {
   const codex = settings.ai === "codex";
   const set = (change: Partial<Auto>) => {
     const next = { ...auto, ...change };
-    saveSettings({ ...settings, autoReview: next });
+    saveSettings({ autoReview: next });
     void run(() => api.setAutoReview(next));
   };
   const addRule = () => {
@@ -137,7 +137,7 @@ export function AutoReview() {
                 {r.name}
               </label>
             ))}
-            {!settings.repos.length && <p className="quiet">Add a repository in Connections first.</p>}
+            {!settings.repos.length && <p className="quiet">Add a repository in Settings first.</p>}
             <label className="tick">
               <input type="checkbox" checked={auto.skipDrafts} onChange={(e) => set({ skipDrafts: e.target.checked })} />
               Skip drafts

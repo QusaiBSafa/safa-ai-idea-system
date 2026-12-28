@@ -8,7 +8,9 @@ use std::{collections::BTreeMap, fs, path::Path};
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub ai: String,
+    /// "plan" or "key", for the AI in use. The other AI has its own.
     pub ai_auth: String,
+    pub other_auth: String,
     pub schedule: String,
     pub daily_at: String,
     pub auto_switch: bool,
@@ -17,6 +19,8 @@ pub struct Settings {
     pub repos: Vec<Repo>,
     pub review: Review,
     pub auto_review: AutoReview,
+    /// What the user switched off, such as "reviews" or "evals".
+    pub hidden: Vec<String>,
 }
 
 impl Default for Settings {
@@ -24,6 +28,7 @@ impl Default for Settings {
         Self {
             ai: "claude".into(),
             ai_auth: "plan".into(),
+            other_auth: "plan".into(),
             schedule: "hourly".into(),
             daily_at: "09:00".into(),
             auto_switch: true,
@@ -32,7 +37,14 @@ impl Default for Settings {
             repos: vec![],
             review: Review::default(),
             auto_review: AutoReview::default(),
+            hidden: vec![],
         }
+    }
+}
+
+impl Settings {
+    pub fn hides(&self, name: &str) -> bool {
+        self.hidden.iter().any(|h| h == name)
     }
 }
 
@@ -86,7 +98,14 @@ pub struct Rule {
 
 impl Default for AutoReview {
     fn default() -> Self {
-        let rules = [("Bugs and broken cases", true), ("Security", true), ("Missing tests", true), ("Money and rounding", true), ("Speed", false), ("Clear names", false)];
+        let rules = [
+            ("Bugs and broken cases", true),
+            ("Security", true),
+            ("Missing tests", true),
+            ("Money and rounding", true),
+            ("Speed", false),
+            ("Clear names", false),
+        ];
         Self {
             on: false,
             after: "wait".into(),
@@ -118,15 +137,17 @@ pub struct Repo {
     pub remote: String,
 }
 
-/// The services whose tokens Snow keeps.
-pub const SERVICES: [&str; 5] = ["slack", "jira", "bitbucket", "github", "ai"];
+/// The services whose tokens Snow keeps, and the API keys of both AIs.
+pub const SERVICES: [&str; 6] = ["slack", "jira", "bitbucket", "github", "claude", "codex"];
+/// The one API key that older versions kept, for whichever AI was in use.
+const OLD_KEY: &str = "ai";
 
 const APP: &str = "Snow";
 /// What the app was called before. Its tokens are used until Snow has its own.
 const OLD_APP: &str = "Safa";
 
 fn entry(app: &str, service: &str) -> Result<keyring::Entry, String> {
-    if !SERVICES.contains(&service) {
+    if !SERVICES.contains(&service) && service != OLD_KEY {
         return Err("Unknown service.".into());
     }
     keyring::Entry::new(app, service).map_err(keychain_problem)
@@ -171,10 +192,20 @@ fn find_secret(service: &str) -> Result<Option<String>, String> {
     Ok(old)
 }
 
+/// Gives the key of an older version to the AI that used it.
+fn move_old_key(ai: &str) -> Result<(), String> {
+    let Some(key) = find_secret(OLD_KEY)? else { return Ok(()) };
+    if find_secret(ai)?.is_none() {
+        save_secret(ai, &key)?;
+    }
+    delete_secret(OLD_KEY)
+}
+
 /// Reads every saved token. The second part says what went wrong, if anything.
-pub fn read_secrets() -> (BTreeMap<String, String>, Option<String>) {
+/// `ai` is the AI in use.
+pub fn read_secrets(ai: &str) -> (BTreeMap<String, String>, Option<String>) {
     let mut found = BTreeMap::new();
-    let mut problem = None;
+    let mut problem = move_old_key(if ai == "codex" { "codex" } else { "claude" }).err();
     for service in SERVICES {
         match find_secret(service) {
             Ok(Some(s)) => drop(found.insert(service.to_string(), s)),
@@ -219,6 +250,9 @@ mod tests {
         fs::write(&file, r#"{"schedule":"manual"}"#).unwrap();
         let old = load::<Settings>(&file);
         assert_eq!((old.schedule.as_str(), old.ai.as_str(), old.auto_switch), ("manual", "claude", true));
+        assert!(!old.hides("reviews"));
+        store(&file, &Settings { hidden: vec!["reviews".into()], ..old }).unwrap();
+        assert!(load::<Settings>(&file).hides("reviews"));
     }
 
     #[test]

@@ -17,8 +17,8 @@ export function Skills({ ticket, repo, path, start }: { ticket: Ticket; repo: st
     [path],
   );
   usePoll(() => service<TicketDetail>("ticket.get", { key: ticket.key }).then((t) => setDescription(t.description), () => {}), 3600, [ticket.key]);
-  if (settings.ai === "codex") return <p className="quiet">Skills need Claude Code. Choose it in Connections.</p>;
-  if (!path) return <p className="quiet">Add a repository in Connections to see its skills.</p>;
+  if (settings.ai === "codex") return <p className="quiet">Skills need Claude Code. Choose it in Settings.</p>;
+  if (!path) return <p className="quiet">Add a repository in Settings to see its skills.</p>;
   if (!skills) return <p className="quiet">Looking for skills…</p>;
   const saved = work[ticket.key]?.skills ?? {};
   const textOf = (s: Skill) => saved[s.name] ?? skillPrompt(ticket, description);

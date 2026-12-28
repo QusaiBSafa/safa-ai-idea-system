@@ -85,7 +85,8 @@ pub fn ready(meta: &Meta, all: &[Event]) -> bool {
 
 /// Whether Snow should evaluate this session now, without being asked.
 fn due(meta: &Meta, all: &[Event], eval: Option<&Eval>, now: u64) -> bool {
-    let done = meta.ended_at.is_some() || all.last().is_some_and(|e| ["Stop", "StopFailure"].contains(&e.event.as_str()) && now.saturating_sub(e.at) >= QUIET_MS);
+    let done =
+        meta.ended_at.is_some() || all.last().is_some_and(|e| ["Stop", "StopFailure"].contains(&e.event.as_str()) && now.saturating_sub(e.at) >= QUIET_MS);
     done && ready(meta, all) && eval.is_none_or(|e| e.status != "busy" && e.events != count(all))
 }
 

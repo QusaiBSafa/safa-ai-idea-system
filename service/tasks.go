@@ -349,7 +349,8 @@ func (a *App) runTasks(ctx context.Context) {
 // checkTasks sends the reminders that are due, and starts the next run.
 func (a *App) checkTasks(ctx context.Context) {
 	a.mu.Lock()
-	if !a.ready {
+	// While My tasks is hidden, time passes as if Snow were closed.
+	if !a.ready || a.cfg.Settings.hides("tasks") {
 		a.mu.Unlock()
 		return
 	}
@@ -510,7 +511,7 @@ func (a *App) launch(ctx context.Context, t Task, said string) {
 			}
 			now.Runs[0] = r
 			return nil
-		}) != nil || stopped || ctx.Err() != nil {
+		}) != nil || stopped || ctx.Err() != nil || a.config().Settings.hides("tasks") {
 			return
 		}
 		ai := shortName(r.AI)
