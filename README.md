@@ -6,7 +6,7 @@ A desktop app for Linux, Windows and macOS that shows what needs you across Slac
 
 ## What it does
 
-- **Catch-up:** checks every hour or every day, and lists the messages, comments, reviews and failed builds that wait for you.
+- **Catch-up:** checks every 10 minutes, every hour or every day, and lists the messages, comments, reviews and failed builds that wait for you.
 - **Replies:** Claude or ChatGPT can draft a reply. Nothing is sent until you press Send.
 - **Tickets:** lists the Jira tickets assigned to you, with their pull requests and the next thing to do.
 - **Worktrees and terminals:** one button makes a worktree for a ticket and switches to it. The parts around the terminal can be collapsed to give it more room. Each ticket can have several terminals. A finished worktree can be closed, and reopened later.
@@ -20,6 +20,7 @@ A desktop app for Linux, Windows and macOS that shows what needs you across Slac
 - **Reviews:** lists the pull requests that wait for your review, and reviews one when you press the button, as a summary that you can ask questions about, or as comments that you choose and post. You approve or request changes yourself.
 - **Auto review:** off until you turn it on. It reviews pull requests that newly ask for your review, in the repositories you choose, and by default posts nothing. You can let it post comments, or also approve and request changes by rules that you set.
 - **Pull requests:** shows what will be pushed, then pushes and opens the pull request when you say so.
+- **Settings:** connects your tools, chooses between Claude and ChatGPT, and hides the screens and ticket tabs that you do not use. Hiding Reviews, My tasks or Evals also pauses the work they do by themselves.
 
 ## Run it
 

@@ -82,8 +82,8 @@ test("tokens and limits", () => {
   expect(plain(limitView(limit(100), now).text)).toBe("Limit reached, resets 2:10 PM");
   expect(limitView({ name: "x", used: 0, resets: never }, now).text).toBe("0% used");
   const week = { name: "Weekly limit", used: 100, resets: on(17, 9) };
-  expect(fullLimit({ ai: "claude", plan: "", at: "", limits: [limit(100), week] })).toBe(week);
-  expect(fullLimit({ ai: "claude", plan: "", at: "", limits: [limit(99)] })).toBeUndefined();
+  expect(fullLimit({ ai: "claude", plan: "", at: "", signedIn: true, limits: [limit(100), week] })).toBe(week);
+  expect(fullLimit({ ai: "claude", plan: "", at: "", signedIn: true, limits: [limit(99)] })).toBeUndefined();
 });
 
 test("a talk starts with what the task says", () => {

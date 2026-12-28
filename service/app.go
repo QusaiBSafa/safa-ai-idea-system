@@ -61,6 +61,7 @@ type App struct {
 	data        saved
 	next        time.Time
 	syncing     bool
+	again       bool // another check was asked for during this one
 	wake        chan struct{}
 	posting     map[string]bool // pull requests that are being posted to
 	autoRunning bool
@@ -166,10 +167,14 @@ func nextSync(s Settings, last, now time.Time) time.Time {
 		}
 		return today.AddDate(0, 0, 1)
 	}
-	if last.IsZero() || now.Sub(last) >= time.Hour {
+	every := time.Hour
+	if s.Schedule == "often" {
+		every = 10 * time.Minute
+	}
+	if last.IsZero() || now.Sub(last) >= every {
 		return now
 	}
-	return last.Add(time.Hour)
+	return last.Add(every)
 }
 
 // run starts scheduled checks. It looks at the clock every minute instead of
@@ -196,6 +201,7 @@ func (a *App) run(ctx context.Context) {
 func (a *App) sync(ctx context.Context) {
 	a.mu.Lock()
 	if a.syncing || !a.ready {
+		a.again = a.syncing
 		a.mu.Unlock()
 		return
 	}
@@ -266,6 +272,13 @@ func (a *App) sync(ctx context.Context) {
 	a.data.LastSync = a.now().UTC()
 	a.next = nextSync(a.cfg.Settings, a.data.LastSync, a.now())
 	a.syncing = false
+	if a.again { // a service or repository was added meanwhile
+		a.again, a.next = false, a.now()
+		select {
+		case a.wake <- struct{}{}:
+		default:
+		}
+	}
 	a.autoMark(fresh)
 	a.prune()
 	a.dropReviews()
@@ -306,11 +319,13 @@ func (a *App) refreshTickets(ctx context.Context) error {
 	return err
 }
 
-// unseen returns items that need the user and were not announced before.
+// unseen returns items that need the user and were not announced before. What
+// belongs to a hidden screen is not announced, now or when it is shown again.
 func (a *App) unseen() []Item {
 	out := []Item{}
-	for _, i := range a.visible() {
-		if _, ok := a.data.Seen[i.ID]; !ok && i.Group != GroupNews {
+	s := a.cfg.Settings
+	for _, i := range a.waiting() {
+		if _, ok := a.data.Seen[i.ID]; !ok && i.Group != GroupNews && !s.hides("catchup") && !(i.Group == GroupReview && s.hides("reviews")) {
 			out = append(out, i)
 		}
 		a.data.Seen[i.ID] = a.now().UTC()
@@ -482,8 +497,17 @@ func (a *App) checkCode(ctx context.Context, cfg Config, name string, since time
 	return &sourceData{Items: prItems(kept, since), PRs: kept, Error: clip(strings.Join(problems, " "), 500), Partial: len(problems) > 0, Failed: failed}
 }
 
-// visible lists the items that are neither done nor snoozed.
+// visible lists what the catch-up shows.
 func (a *App) visible() []Item {
+	items := a.waiting()
+	if a.cfg.Settings.hides("reviews") {
+		items = slices.DeleteFunc(items, func(i Item) bool { return i.Group == GroupReview })
+	}
+	return items
+}
+
+// waiting lists the items that are neither done nor snoozed.
+func (a *App) waiting() []Item {
 	out := []Item{}
 	for _, d := range a.data.BySource {
 		for _, i := range d.Items {
@@ -585,7 +609,7 @@ func (a *App) repo(path string) (Repo, error) {
 			return r, nil
 		}
 	}
-	return Repo{}, errors.New("Add this repository in Connections first.")
+	return Repo{}, errors.New("Add this repository in Settings first.")
 }
 
 func (a *App) openPR(ctx context.Context, path, title, description, branch, base string) (string, error) {

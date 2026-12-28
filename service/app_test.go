@@ -245,9 +245,26 @@ func TestAI(t *testing.T) {
 
 func quote(s string) string { b, _ := json.Marshal(s); return string(b) }
 
+func TestACheckDuringACheckComesAfterIt(t *testing.T) {
+	a, _ := newFake(t).app(t)
+	a.syncing = true
+	a.sync(context.Background())
+	a.syncing = false
+	a.sync(context.Background())
+	if next := a.state().NextSync; next.After(time.Now()) {
+		t.Error("the second check waits until", next)
+	}
+	a.sync(context.Background())
+	if next := a.state().NextSync; !next.After(time.Now()) {
+		t.Error("it does not stop checking")
+	}
+}
+
 func TestSchedule(t *testing.T) {
 	at := func(s string) time.Time { v, _ := time.ParseInLocation("2006-01-02 15:04", s, time.Local); return v }
 	for _, c := range []struct{ schedule, last, now, want string }{
+		{"often", "2026-01-05 08:55", "2026-01-05 09:00", "2026-01-05 09:05"},
+		{"often", "2026-01-05 08:30", "2026-01-05 09:00", "2026-01-05 09:00"},
 		{"hourly", "2026-01-05 08:30", "2026-01-05 09:00", "2026-01-05 09:30"},
 		{"hourly", "2026-01-05 01:00", "2026-01-05 09:00", "2026-01-05 09:00"},
 		{"daily", "2026-01-04 09:00", "2026-01-05 08:00", "2026-01-05 09:00"},

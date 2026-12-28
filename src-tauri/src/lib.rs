@@ -52,9 +52,16 @@ impl Snow {
     }
 
     fn configure(&self) -> Result<Value, String> {
+        let settings = self.settings.lock().unwrap().clone();
+        let mut secrets = self.secrets.lock().unwrap().clone();
+        // The service gets the key of the AI in use only.
+        let keys = [("claude", secrets.remove("claude")), ("codex", secrets.remove("codex"))];
+        if let Some(key) = keys.into_iter().find(|(ai, _)| *ai == settings.ai).and_then(|(_, key)| key) {
+            secrets.insert("ai".into(), key);
+        }
         let params = json!({
-            "settings": *self.settings.lock().unwrap(),
-            "secrets": *self.secrets.lock().unwrap(),
+            "settings": settings,
+            "secrets": secrets,
             "dataDir": self.dir, "tools": self.tools, "path": self.path,
         });
         self.service.call("configure", params)
@@ -73,7 +80,7 @@ impl Snow {
 
     fn repo(&self, path: &str) -> Result<Repo, String> {
         let s = self.settings.lock().unwrap();
-        s.repos.iter().find(|r| r.path == path).cloned().ok_or("Add this repository in Connections first.".into())
+        s.repos.iter().find(|r| r.path == path).cloned().ok_or("Add this repository in Settings first.".into())
     }
 
     /// A folder that a terminal may open in.
@@ -144,9 +151,26 @@ fn service(snow: State<Snow>, method: String, params: Value) -> Result<Value, St
     snow.service.call(&method, params)
 }
 
+/// The settings that the window changes together.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Preferences {
+    ai: String,
+    ai_auth: String,
+    other_auth: String,
+    schedule: String,
+    daily_at: String,
+    auto_switch: bool,
+    hidden: Vec<String>,
+}
+
 #[tauri::command(async)]
-fn set_preferences(snow: State<Snow>, ai: String, ai_auth: String, schedule: String, daily_at: String, auto_switch: bool) -> Result<(), String> {
-    snow.change(|s| (s.ai, s.ai_auth, s.schedule, s.daily_at, s.auto_switch) = (ai, ai_auth, schedule, daily_at, auto_switch))
+fn set_preferences(snow: State<Snow>, preferences: Preferences) -> Result<(), String> {
+    let p = preferences;
+    snow.change(|s| {
+        (s.ai, s.ai_auth, s.other_auth) = (p.ai, p.ai_auth, p.other_auth);
+        (s.schedule, s.daily_at, s.auto_switch, s.hidden) = (p.schedule, p.daily_at, p.auto_switch, p.hidden);
+    })
 }
 
 #[tauri::command(async)]
@@ -173,7 +197,7 @@ fn connect(snow: State<Snow>, service: String, secret: String, url: String, emai
         "bitbucket" => next.bitbucket = site,
         _ => {}
     }
-    let name = if service == "ai" {
+    let name = if service == "claude" || service == "codex" {
         "API key".to_string()
     } else {
         let answer = snow.service.call("test", json!({ "service": service, "secret": secret, "settings": next }))?;
@@ -310,7 +334,8 @@ struct Opened {
 }
 
 /// Opens a terminal. `kind` is "shell", "step" or "reproduce" (both run
-/// `prompt`), "talk" (about a task, and may `resume` a session), or "login".
+/// `prompt`), "talk" (about a task, and may `resume` a session), or "login"
+/// (to the AI in `prompt`).
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)]
 fn term_open(
@@ -331,7 +356,7 @@ fn term_open(
     let is_step = is_talk || kind == "step" || kind == "reproduce";
     let mut session = None;
     let (dir, launch) = match kind.as_str() {
-        "login" => (app.path().home_dir().map_err(|e| e.to_string())?, Some(tools::login(&s.ai, &snow.tools)?)),
+        "login" => (app.path().home_dir().map_err(|e| e.to_string())?, Some(tools::login(&prompt, &snow.tools)?)),
         "step" | "reproduce" | "talk" => {
             let dir = snow.terminal_folder(&path)?;
             let (id, record) = sessions::create(&snow.sessions(), &ticket, &name, &path, &prompt, &s.ai)?;
@@ -350,7 +375,7 @@ fn term_open(
         }
         _ => (snow.terminal_folder(&path)?, None),
     };
-    let secret = snow.secrets.lock().unwrap().get("ai").cloned();
+    let secret = snow.secrets.lock().unwrap().get(&s.ai).cloned();
     let key = match (&secret, s.ai_auth.as_str(), is_step) {
         (Some(k), "key", true) => Some((if s.ai == "codex" { "CODEX_API_KEY" } else { "ANTHROPIC_API_KEY" }, k.as_str())),
         _ => None,
@@ -410,6 +435,9 @@ fn claude_dir(app: &AppHandle) -> Result<PathBuf, String> {
 /// Evaluates one session. This takes as long as Claude needs.
 fn evaluate(app: &AppHandle, ticket: &str, session: &str, forced: bool) -> Result<(), String> {
     let snow = app.state::<Snow>();
+    if !forced && snow.settings.lock().unwrap().hides("evals") {
+        return Ok(());
+    }
     let record = sessions::folder(&snow.sessions(), ticket, session)?;
     let meta = sessions::read_meta(&record).ok_or("That session is no longer kept.")?;
     snow.folder(&meta.path)?;
@@ -545,12 +573,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         let _ = handle.emit(event, data);
     })?;
     let path = tools::shell_path();
-    let (secrets, problem) = settings::read_secrets();
+    let saved: Settings = settings::load(&dir.join("settings.json"));
+    let (secrets, problem) = settings::read_secrets(&saved.ai);
     let problem = app.state::<BroughtOver>().0.clone().err().or(problem);
     let snow = Snow {
         tools: tools::find(&path),
         path,
-        settings: Mutex::new(settings::load(&dir.join("settings.json"))),
+        settings: Mutex::new(saved),
         secrets: Mutex::new(secrets),
         work: Mutex::new(settings::load(&dir.join("work.json"))),
         service,

@@ -100,6 +100,13 @@ func TestCodexTokens(t *testing.T) {
 	if acc := u.Accounts[1]; acc.Plan != "Plus plan" || len(acc.Limits) != 2 || acc.Limits[0].Used != 38 || acc.Limits[1].Used != 84 {
 		t.Errorf("%+v", acc)
 	}
+	if a.readUsage(context.Background()).Accounts[1].SignedIn {
+		t.Error("nobody has signed in to Codex")
+	}
+	put(t, filepath.Join(root, "codex", "auth.json"), "{}")
+	if !a.readUsage(context.Background()).Accounts[1].SignedIn {
+		t.Error("someone has signed in to Codex")
+	}
 	if l := codexHeard("b", *now); len(l) != 2 {
 		t.Errorf("%+v", l)
 	}

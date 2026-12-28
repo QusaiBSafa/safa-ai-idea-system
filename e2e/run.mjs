@@ -185,29 +185,46 @@ try {
   };
   await open();
 
-  // Connections
+  // The first start
   await see("Claude Code is installed");
   await press("Connect Slack");
   await type("User OAuth Token", "xoxp-e2e-slack");
-  await press("Save", ".row");
+  await press("Connect Slack", ".tool-form");
   await see("Connected as qusai in Acme");
   await press("Connect Jira");
   await type("Jira address", `http://127.0.0.1:${PORT}`);
   await type("Atlassian email", "me@acme.test");
   await type("API token", "e2e-jira");
-  await press("Save", ".row");
+  await press("Connect Jira", ".tool-form");
   await see("Connected as Qusai");
   await press("Connect Bitbucket");
   await type("API token", "e2e-bitbucket");
-  await press("Save", ".row");
-  await until("Bitbucket", () => js(`return document.querySelectorAll(".chip.good").length === 3`));
+  await press("Connect Bitbucket", ".tool-form");
+  // The stand-in for Bitbucket does not know every address, so a check may say "Problem" there.
+  await until("Bitbucket", () => js(`return document.querySelectorAll(".rows .chip").length === 3`));
+  await shot("1-connect");
   // The folder picker belongs to the system, so the test adds the folder directly.
   await js(`return window.__TAURI_INTERNALS__.invoke("add_repo", { path: arguments[0] }).then(() => location.reload())`, repo);
   await see("Needs your reply", 30);
-  await press("Connections");
-  await see("payments-api");
-  await shot("1-connect");
-  await press("See what needs me");
+  await press("Settings");
+  await see("Everything is shown");
+  await shot("1-settings");
+  await press("Repositories");
+  await see(repo);
+  await press("Claude and ChatGPT");
+  await see("Signed in through Claude Code. Max plan.");
+  await shot("1-settings-ai");
+  await press("Jira and other tools");
+  await see(`127.0.0.1:${PORT}, as me@acme.test`);
+  await press("Connect GitHub");
+  await shot("1-settings-tools");
+  await press("Catch-up", ".settings > nav");
+  await press("Every 10 minutes");
+  await see("Snow checks every 10 minutes while it is open.");
+  await shot("1-settings-checks");
+  await press("Every hour");
+  await press("Catch-up");
+  await press("Check now");
 
   // Catch-up
   await see("Cache currency rates");
@@ -423,11 +440,39 @@ try {
   await see("Errors in this session");
   await shot("30-evals-tokens");
 
+  // Hide what is not used. The terminals keep running, and can still be reached.
+  await press("Work");
+  await press("New terminal");
+  await press("Settings");
+  await press("Reviews", ".switches");
+  await see("Reviews is hidden.");
+  await press("Undo", ".toast");
+  await see("Everything is shown");
+  for (const name of ["Reviews", "Work", "Evals"]) await press(name, ".switches");
+  await press("Account usage", ".settings > .part");
+  await see("4 hidden");
+  await until("the usage bar to go", () => js(`return !document.querySelector(".usage")`));
+  await shot("30-hidden");
+  await press("PAY-493");
+  const shownTabs = () => js(`return [...document.querySelectorAll(".tabs button")].map((b) => b.innerText.split(/\\s/)[0]).join(" ")`);
+  assert.equal(await shownTabs(), "Changes Files Output");
+  await see("still running.");
+  await shot("30-no-work");
+  await press("Open", ".no-work .running");
+  await until("the terminal", () => js(`return !!document.querySelector(".bench:not([hidden]) .term-box .xterm")`));
+  assert.equal(await shownTabs(), "Work Changes Files Output");
+  await press("Changes");
+  assert.equal(await shownTabs(), "Changes Files Output");
+
   // After a restart, everything is still there, and no token is in a file.
   await call("DELETE", session);
   await sleep(1000);
   await open();
   await see("Needs your reply");
+  await press("Settings");
+  await see("4 hidden");
+  await press("Show everything");
+  await see("Everything is shown.");
   await press("PAY-493");
   await until("the parts that stay collapsed", () => js(`return document.querySelectorAll(".strip").length === 2`));
   await press("Expand workflow");
@@ -470,6 +515,27 @@ try {
   await press("ChatGPT, Plus plan");
   await see("Use this one");
   await shot("34-chatgpt");
+  // Both AIs in Settings. Each has its own way to pay.
+  await press("Close", ".accounts");
+  await press("Settings");
+  await press("Claude and ChatGPT");
+  await see("ChatGPT is in use");
+  await press("Sign in to Codex");
+  await press("I have signed in", "dialog");
+  await press("An API key", "section[aria-label='ChatGPT']");
+  await see("Through Codex, with an API key.");
+  await press("Use Claude");
+  await see("Snow now works with Claude.");
+  await see("Signed in through Claude Code. Max plan.");
+  await see("Through Codex, with an API key.");
+  await shot("34-accounts");
+  await press("Undo", ".toast");
+  await see("ChatGPT is in use");
+  await press("My plan", "section[aria-label='ChatGPT']");
+  await call("POST", `${session}/window/rect`, { width: 1000, height: 800 });
+  await press("Show and hide");
+  await shot("34-narrow");
+  assert.ok(await js(`return document.documentElement.scrollWidth <= innerWidth`), "nothing is cut off in a small window");
   await call("DELETE", session);
   await sleep(1000);
 
@@ -484,14 +550,17 @@ try {
     execFileSync("secret-tool", ["store", "--label", name, ...owner("Safa", name)], { input: token });
     secret("clear", ...owner("Snow", name));
   }
+  // An older version had one API key, for the AI in use.
+  execFileSync("secret-tool", ["store", "--label", "ai", ...owner("Safa", "ai")], { input: "sk-e2e" });
   await open();
   await see("ChatGPT, Plus plan", 30);
+  assert.equal(secret("lookup", ...owner("Snow", "codex")), "sk-e2e");
   await press("My tasks");
   await see("Find feature flags that nobody uses");
-  await press("Connections");
-  await see("payments-api");
-  // The stand-in for Bitbucket does not know every address, so a check may say "Problem" there.
-  await until("the tokens of Safa", () => js(`return [...document.querySelectorAll("button")].filter((b) => b.innerText === "Disconnect").length === 3`));
+  await press("Settings");
+  await see("1 added");
+  await press("Jira and other tools");
+  await until("the tokens of Safa", () => js(`return document.querySelectorAll(".rows .chip").length === 3`));
   await shot("35-from-safa");
   for (const name of names) assert.equal(secret("lookup", ...owner("Snow", name)), secret("lookup", ...owner("Safa", name)));
   assert(existsSync(join(old, "tasks.json")), "Safa keeps its data");
