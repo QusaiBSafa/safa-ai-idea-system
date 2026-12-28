@@ -7,7 +7,7 @@ import { Connect } from "./Connect";
 import { needsYou, openTree, toReview } from "./logic";
 import { AutoReview } from "./AutoReview";
 import { Reviews } from "./Reviews";
-import { accountName, needsNow, tokens } from "./tasks";
+import { accountName, needsNow, tokens } from "./taskLogic";
 import { ReminderPopup, Tasks } from "./Tasks";
 import { listenForExits, useSessions } from "./terminals";
 import { TicketScreen } from "./TicketScreen";

@@ -5,7 +5,7 @@ import {
   accountName, accountOf, aiName, blankForm, chipOf, everyText, folderName, formOf, formProblem, formSummary, formTime, fullLimit, groupsOf, headlines, isSet,
   letAI, lower, nextAt, nextText, placeOf, resetText, runMeta, statusOf, subText, talkPrompt, ticketIn, timeText, tokens, waitText, whens, whenText,
   type Filter, type Form,
-} from "./tasks";
+} from "./taskLogic";
 import { openTerminal, useSessions, type Session as Terminal } from "./terminals";
 import { Action, Choice, Dialog, Icon, Terminals, usePoll, useSafa } from "./ui";
 import { TokensPanel } from "./Usage";

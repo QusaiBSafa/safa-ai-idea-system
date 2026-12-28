@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Settings, Task, TaskRun } from "./api";
-import { blankForm, everyText, formOf, formProblem, formSummary, formTime, fullLimit, groupsOf, headlines, letAI, limitView, needsNow, resetText, statusOf, subText, talkPrompt, tokens, waitText, whens, whenText } from "./tasks";
+import { blankForm, everyText, formOf, formProblem, formSummary, formTime, fullLimit, groupsOf, headlines, letAI, limitView, needsNow, resetText, statusOf, subText, talkPrompt, tokens, waitText, whens, whenText } from "./taskLogic";
 
 const never = "0001-01-01T00:00:00Z";
 // A Thursday.

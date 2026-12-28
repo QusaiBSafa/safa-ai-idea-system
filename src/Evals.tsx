@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Check, type Fix, type Problem, type Session, type Worktree } from "./api";
 import { changeLines, checkNames, clock, evalChip, tellText } from "./logic";
-import { tokens } from "./tasks";
+import { tokens } from "./taskLogic";
 import { useSessions } from "./terminals";
 import { Action, useSafa } from "./ui";
 import { SessionTokens } from "./Usage";

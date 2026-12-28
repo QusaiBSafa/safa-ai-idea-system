@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Session, SessionUse } from "./api";
-import { accountName, accountOf, aiName, fullLimit, isSet, limitView, timeText, tokens } from "./tasks";
+import { accountName, accountOf, aiName, fullLimit, isSet, limitView, timeText, tokens } from "./taskLogic";
 import { Icon, Meter, PanelButton, useSafa } from "./ui";
 
 /** The account that Safa uses, along the bottom of every screen. */

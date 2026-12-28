@@ -9,7 +9,7 @@ import { Output } from "./Output";
 import { Reproduce } from "./Reproduce";
 import { Skills } from "./Skills";
 import { branchName, failedChecks, openTree, prFor, repoOf, standardSteps, withComments } from "./logic";
-import { tokens } from "./tasks";
+import { tokens } from "./taskLogic";
 import { openTerminal, type Session as Terminal } from "./terminals";
 import { TokensPanel } from "./Usage";
 import { Action, Choice, Dialog, Icon, PanelButton, Terminals, usePoll, useSafa } from "./ui";
