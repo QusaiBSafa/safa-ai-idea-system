@@ -335,7 +335,18 @@ tbody tr.fresh { background: var(--blue-soft); }
 .fields-row { display: flex; flex-wrap: wrap; align-items: end; gap: 14px 20px; }
 .fields-row label { flex: 0 1 180px; }
 .field { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
-.terminal-text { padding: 14px 16px; border-radius: 8px; background: var(--term); color: #d8e1e6; font: 13px/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.terminal-talk { display: grid; gap: 16px; padding: 14px 16px; border-radius: 8px; background: var(--term); color: #d8e1e6; font: 13px/1.65 var(--mono); }
+.terminal-talk pre, .terminal-talk p { margin: 0; font: inherit; color: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.terminal-talk [role="log"], .terminal-talk [role="log"] > div { display: grid; gap: 8px; }
+.terminal-talk [role="log"] { gap: 16px; }
+.terminal-talk [role="log"]:empty { display: none; }
+.terminal-talk .asked { padding-left: 2ch; text-indent: -2ch; color: #fff; font-weight: 600; }
+.terminal-talk .asked::before { content: "> "; color: #8fc1f0; }
+.terminal-talk .note { color: #a9b7bd; }
+.terminal-talk .note button { color: #8fc1f0; text-decoration: underline; }
+.terminal-talk form { display: flex; align-items: flex-end; gap: 10px; padding-top: 14px; border-top: 1px solid #33434f; }
+.terminal-talk label { flex: 1; min-width: 0; color: #d8e1e6; }
+.terminal-talk textarea { border-color: #6d7f8a; background: #1a2833; color: #fff; font: 13px/1.65 var(--mono); }
 .drafts li { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .drafts input { flex: none; width: 18px; min-height: 18px; margin-top: 2px; accent-color: var(--blue); }
 .drafts li > div { display: grid; gap: 2px; }

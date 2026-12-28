@@ -111,6 +111,13 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 		}
 		go a.runReview(ctx, pr, options) // the answer arrives with a "state" event
 		return true, nil
+	case "review.ask":
+		pr, r, err := a.startTalk(p.ID, p.Text)
+		if err != nil {
+			return nil, err
+		}
+		go a.runTalk(ctx, pr, r) // the answer arrives with a "state" event
+		return true, nil
 	case "review.post":
 		return true, a.post(ctx, p.ID, p.Indexes)
 	case "review.verdict":

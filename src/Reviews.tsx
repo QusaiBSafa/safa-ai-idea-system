@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, service, type PullRequest, type Review, type ReviewOptions } from "./api";
 import { ago, checkText, prKey, reviewChip, reviewText, settingsSummary, toReview, verdictText } from "./logic";
 import { CheckErrors } from "./CatchUp";
@@ -162,9 +162,7 @@ function One({ pr, review }: { pr: PullRequest; review?: Review }) {
       {ready && (
         <>
           {ready.as === "terminal" ? (
-            <pre className="terminal-text" tabIndex={0} aria-label="Review in the terminal">
-              {reviewText(pr, ready)}
-            </pre>
+            <Talk id={id} text={reviewText(pr, ready)} review={ready} name={codex ? "ChatGPT" : "Claude"} />
           ) : (
             <div className="stack">
               <div className="line">
@@ -215,5 +213,78 @@ function One({ pr, review }: { pr: PullRequest; review?: Review }) {
         </>
       )}
     </section>
+  );
+}
+
+/** The summary as in a terminal, with questions and answers about it below. */
+function Talk({ id, text, review, name }: { id: string; text: string; review: Review; name: string }) {
+  const { run } = useSafa();
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const talk = review.talk ?? [];
+  const last = talk.at(-1);
+  const waiting = !!last && !last.answer && !last.error;
+  // Follow the conversation only while the user is in it.
+  useEffect(() => {
+    if (form.current?.contains(document.activeElement)) form.current.scrollIntoView({ block: "nearest" });
+  }, [talk.length, waiting]);
+  const ask = async (question: string) => {
+    if (sending || waiting || !question.trim()) return;
+    setSending(true);
+    const sent = await run(() => service("review.ask", { id, text: question }));
+    setSending(false);
+    if (sent) setDraft((d) => (d === question ? "" : d));
+  };
+  return (
+    <div className="terminal-talk">
+      <pre tabIndex={0} aria-label="Review in the terminal">
+        {text}
+      </pre>
+      <div role="log" aria-label="Questions about this summary">
+        {talk.map((t, i) => (
+          <div key={i}>
+            <p className="asked">{t.question}</p>
+            {t.newer && <p className="note">The pull request changed after this review. This answer is about the newest version.</p>}
+            {t.answer && <p>{t.answer}</p>}
+            {t.error && (
+              <p className="note">
+                {t.error}{" "}
+                <button type="button" onClick={() => ask(t.question)} disabled={sending}>
+                  Try again
+                </button>
+              </p>
+            )}
+            {!t.answer && !t.error && <p className="note">{name} is answering…</p>}
+          </div>
+        ))}
+      </div>
+      <form
+        ref={form}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask(draft);
+        }}
+      >
+        <label>
+          Ask {name} about this summary
+          <textarea
+            rows={2}
+            maxLength={4000}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter also ends a word in some keyboards, such as Japanese.
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              void ask(draft);
+            }}
+          />
+        </label>
+        <button type="submit" className="btn" disabled={sending || waiting || !draft.trim()}>
+          Send
+        </button>
+      </form>
+    </div>
   );
 }
