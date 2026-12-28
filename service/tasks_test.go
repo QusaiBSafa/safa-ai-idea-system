@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -24,6 +25,9 @@ func taskApp(t *testing.T, script string) (*App, *time.Time, *[]string, string) 
 		}
 	})
 	a.now = func() time.Time { return now }
+	var background sync.WaitGroup // it may write in the folder, so wait before that is removed
+	a.spawn = func(run func()) { background.Add(1); go func() { defer background.Done(); run() }() }
+	t.Cleanup(background.Wait)
 	cfg := Config{DataDir: filepath.Join(root, "data"), Settings: Settings{AI: "claude", AIAuth: "plan"}, Tools: map[string]string{}}
 	if script != "" {
 		if runtime.GOOS == "windows" {
