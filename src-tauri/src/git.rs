@@ -24,7 +24,6 @@ pub struct Status {
     pub ahead: u32,
     pub changed: u32,
     pub pushed: bool,
-    pub last_commit: String,
 }
 
 pub fn quiet(cmd: &mut Command) -> &mut Command {
@@ -175,7 +174,6 @@ pub fn status(dir: &Path, base: &str) -> Result<Status, String> {
         ahead,
         pushed,
         changed: git(dir, &["status", "--porcelain"])?.lines().count() as u32,
-        last_commit: git(dir, &["log", "-1", "--format=%s"]).unwrap_or_default(),
         branch,
     })
 }

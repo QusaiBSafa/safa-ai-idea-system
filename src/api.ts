@@ -113,7 +113,7 @@ export type Work = {
   title?: string;
 };
 export type Worktree = { repo: string; path: string; branch: string; main: boolean };
-export type GitStatus = { branch: string; ahead: number; changed: number; pushed: boolean; lastCommit: string };
+export type GitStatus = { branch: string; ahead: number; changed: number; pushed: boolean };
 export type Changed = { path: string; old: string; kind: string; added: number; removed: number; binary: boolean };
 export type Against = "base" | "commit";
 export type Found = { path: string; line: number; text: string };
