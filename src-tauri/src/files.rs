@@ -133,6 +133,14 @@ pub fn changed_files(dir: &Path, base: &str, against: &str) -> Result<Vec<Change
     Ok(list)
 }
 
+/// The files that are new since `base`, committed or not.
+pub fn new_files(dir: &Path, base: &str) -> Result<Vec<String>, String> {
+    let added = git_raw(dir, &["diff", "--name-only", "--diff-filter=A", "-z", "-M", "--no-ext-diff", &point(dir, base, "base"), "--"])?;
+    let mut list: Vec<String> = added.split('\0').filter(|p| !p.is_empty()).map(String::from).collect();
+    list.extend(untracked(dir)?);
+    Ok(list)
+}
+
 /// A file that git does not know yet, as a patch.
 fn new_file(dir: &Path, file: &str) -> String {
     if dir.join(file).symlink_metadata().is_ok_and(|m| m.is_symlink()) {
@@ -280,6 +288,7 @@ mod tests {
             [("added now.txt", "New"), ("gone.txt", "Deleted"), ("keys.go", "Changed"), ("logo.bin", "New"), ("نام new.txt", "Renamed")]
         );
         assert_eq!((all[0].added, all[2].added, all[3].binary, all[4].old.as_str()), (2, 1, true, "old name.txt"));
+        assert_eq!(new_files(&dir, "main").unwrap(), ["added now.txt", "logo.bin"]);
         assert_eq!(kinds(&changed_files(&dir, "main", "commit").unwrap()), [("added now.txt", "New"), ("gone.txt", "Deleted"), ("logo.bin", "New")]);
 
         assert!(file_diff(&dir, "main", "keys.go", "base").unwrap().contains("+func WarnSoon() {}"));

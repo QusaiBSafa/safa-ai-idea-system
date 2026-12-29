@@ -4,7 +4,7 @@ import { api, type Output as Item } from "./api";
 import { clock } from "./logic";
 import { Action, useSnow } from "./ui";
 
-const keyOf = (o: Item) => `${o.session}/${o.file}`;
+const keyOf = (o: Item) => `${o.session || o.tree}/${o.file}`;
 
 /** Everything that Claude made for this ticket. `first` is the session to open. */
 export function Output({ ticket, items, first, jira = true }: { ticket: string; items: Item[]; first: string; jira?: boolean }) {
@@ -26,7 +26,7 @@ export function Output({ ticket, items, first, jira = true }: { ticket: string; 
   if (!items.length)
     return (
       <div className="none">
-        <p>Nothing yet. Plans, reports and screenshots from Claude steps of this ticket are listed here.</p>
+        <p>Nothing yet. Plans, reports and screenshots that Claude makes for this ticket are listed here, also when you start Claude in a terminal yourself.</p>
       </div>
     );
   const when = (o: Item) => clock(new Date(o.at).toISOString());
@@ -53,10 +53,10 @@ export function Output({ ticket, items, first, jira = true }: { ticket: string; 
           <div>
             <h2>{current.title}</h2>
             <p className="quiet">
-              From {current.from}, {when(current)}
+              {current.tree ? `${current.file} in the worktree` : `From ${current.from}`}, {when(current)}
             </p>
           </div>
-          <Action kind="small" onClick={() => run(() => api.openOutputFolder(ticket, current.session))}>
+          <Action kind="small" onClick={() => run(() => api.openOutputFolder(ticket, current))}>
             Open folder
           </Action>
           {jira && <Action

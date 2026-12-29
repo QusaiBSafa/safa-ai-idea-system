@@ -80,7 +80,8 @@ fn additions(run: &Run) -> String {
     if !run.reproduce {
         return format!(
             "Commit your work when it is ready. Do not push, open pull requests or post messages: I do that in Snow.\n\
-             Save any plan, report or other document as a Markdown file in {out}."
+             Save any plan, report or other document as a Markdown file in {out}.\n\
+             Save screenshots and other pictures for me to look at there too. If a tool saves one elsewhere, copy it there."
         );
     }
     format!(
@@ -181,7 +182,7 @@ mod tests {
     fn a_step_never_pushes() {
         let l = step("claude", &tools("/bin/claude"), " Fix PAY-1; $(rm x) ", &run()).unwrap();
         assert!(l.args[0].starts_with("Fix PAY-1; $(rm x)\n"), "the prompt is one argument");
-        assert!(l.args[0].ends_with("in /data/out."));
+        assert!(l.args[0].contains("in /data/out.\n") && l.args[0].contains("Save screenshots"));
         assert!(l.args[2].contains("git push"));
         assert_eq!(l.args[3..], ["--settings", "/data/s.json", "--session-id", run().id, "--add-dir", "/data/out", "--allowedTools", "Edit(//data/out/**)"]);
         let codex = step("codex", &tools("/bin/codex"), "Fix", &run()).unwrap();
