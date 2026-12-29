@@ -6,7 +6,7 @@ import { Action, Choice, Dialog, Icon, Terminals, useSnow } from "./ui";
 
 // What the first start and Settings share.
 
-const HELP = "https://github.com/QusaiBSafa/safa-ai-idea-system/blob/main/docs/connect.md";
+const HELP = "https://github.com/QusaiBSafa/snow-ai-idea-system/blob/main/docs/connect.md";
 
 export type AI = Settings["ai"];
 type ToolName = Exclude<ServiceName, AI>;
