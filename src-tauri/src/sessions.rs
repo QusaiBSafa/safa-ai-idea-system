@@ -36,7 +36,10 @@ pub struct Meta {
 
 #[derive(Debug, Serialize)]
 pub struct Item {
+    /// Empty for a file of the worktree.
     pub session: String,
+    /// The worktree that holds it. Empty for a file of a session.
+    pub tree: String,
     pub file: String,
     /// "shot" or "doc".
     pub kind: &'static str,
@@ -45,6 +48,8 @@ pub struct Item {
     /// The name of the step that made it.
     pub from: String,
     pub at: u64,
+    #[serde(skip)]
+    size: u64,
 }
 
 #[derive(Debug, Serialize, Default)]
@@ -323,6 +328,10 @@ fn image_type(file: &str) -> Option<&'static str> {
     }
 }
 
+fn is_text(file: &str) -> bool {
+    ["md", "txt"].contains(&extension(file).as_str())
+}
+
 /// Reads at most `max` bytes of a file that Claude wrote.
 pub fn read_in(dir: &Path, file: &str, max: u64) -> Option<Vec<u8>> {
     let full = inside(dir, file).ok()?;
@@ -344,6 +353,43 @@ fn result_file(output: &Path) -> Option<Value> {
     value.is_object().then_some(value)
 }
 
+/// Reads what a picture or document is called, and when it was made.
+fn item(dir: &Path, file: String) -> Option<Item> {
+    let kind = if image_type(&file).is_some() {
+        "shot"
+    } else if is_text(&file) {
+        "doc"
+    } else {
+        return None;
+    };
+    let info = fs::metadata(inside(dir, &file).ok()?).ok().filter(|m| m.is_file())?;
+    let at = info.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+    let mut title = Path::new(&file).file_stem().map(|s| s.to_string_lossy().replace(['-', '_'], " ")).unwrap_or_default();
+    if kind == "doc" {
+        let text = read_in(dir, &file, 4096).unwrap_or_default();
+        if let Some(heading) = String::from_utf8_lossy(&text).lines().find_map(|l| l.strip_prefix("# ")) {
+            title = clip(heading, 100);
+        }
+    }
+    Some(Item { session: String::new(), tree: String::new(), file, kind, title, caption: String::new(), from: String::new(), at, size: info.len() })
+}
+
+/// The pictures and Markdown files among the new files of a worktree, newest
+/// first. This finds what Claude made in any terminal. What a session already
+/// keeps a copy of, in `kept`, is left out.
+pub fn in_tree(dir: &Path, new: Vec<String>, kept: &[Item]) -> Vec<Item> {
+    let name = |file: &str| Path::new(file).file_name().map(|n| n.to_os_string());
+    // Other text files, such as requirements.txt, are part of the project.
+    let mut list: Vec<Item> = new.into_iter().filter(|f| extension(f) != "txt").filter_map(|f| item(dir, f)).collect();
+    list.retain(|i| !kept.iter().any(|k| k.size == i.size && name(&k.file) == name(&i.file)));
+    list.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.file.cmp(&b.file)));
+    list.truncate(200);
+    for i in &mut list {
+        i.tree = dir.to_string_lossy().into_owned();
+    }
+    list
+}
+
 pub fn outputs(root: &Path, ticket: &str) -> Vec<Item> {
     let mut list = vec![];
     for (meta, dir) in of_ticket(root, ticket) {
@@ -355,30 +401,15 @@ pub fn outputs(root: &Path, ticket: &str) -> Vec<Item> {
             if file == "progress.md" || file == "result.json" {
                 continue;
             }
-            let kind = if image_type(&file).is_some() {
-                "shot"
-            } else if ["md", "txt"].contains(&extension(&file).as_str()) {
-                "doc"
-            } else {
-                continue;
-            };
-            let Ok(full) = inside(&output, &file) else { continue };
-            let Some(info) = fs::metadata(full).ok().filter(|m| m.is_file()) else { continue };
-            let at = info.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(meta.started_at, |d| d.as_millis() as u64);
-            let stem = Path::new(&file).file_stem().map(|s| s.to_string_lossy().replace(['-', '_'], " ")).unwrap_or_default();
-            let (mut title, mut caption) = (stem, String::new());
-            if kind == "doc" {
-                let text = read_in(&output, &file, 4096).unwrap_or_default();
-                if let Some(heading) = String::from_utf8_lossy(&text).lines().find_map(|l| l.strip_prefix("# ")) {
-                    title = clip(heading, 100);
-                }
-            } else if let Some(said) = result.as_ref().and_then(|r| r["screenshots"].as_array()?.iter().find(|s| s["file"] == file.as_str())) {
+            let Some(mut found) = item(&output, file) else { continue };
+            if let Some(said) = result.as_ref().filter(|_| found.kind == "shot").and_then(|r| r["screenshots"].as_array()?.iter().find(|s| s["file"] == found.file.as_str())) {
                 if let Some(t) = said["title"].as_str().filter(|t| !t.trim().is_empty()) {
-                    title = clip(t, 100);
+                    found.title = clip(t, 100);
                 }
-                caption = clip(said["caption"].as_str().unwrap_or_default(), 500);
+                found.caption = clip(said["caption"].as_str().unwrap_or_default(), 500);
             }
-            list.push(Item { session: meta.id.clone(), file, kind, title, caption, from: meta.name.clone(), at });
+            (found.session, found.from) = (meta.id.clone(), meta.name.clone());
+            list.push(found);
         }
     }
     list
@@ -424,12 +455,13 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// The full path of one output file.
-pub fn output_file(root: &Path, ticket: &str, id: &str, file: &str) -> Result<PathBuf, String> {
-    if image_type(file).is_none() && !["md", "txt"].contains(&extension(file).as_str()) {
+/// The full path of one picture or document in `dir`: the output folder of a
+/// session, or a worktree.
+pub fn output_file(dir: &Path, file: &str) -> Result<PathBuf, String> {
+    if image_type(file).is_none() && !is_text(file) {
         return Err("Snow shows images and text documents only.".into());
     }
-    let full = inside(&folder(root, ticket, id)?.join("output"), file)?;
+    let full = inside(dir, file)?;
     if !fs::metadata(&full).is_ok_and(|m| m.is_file()) {
         return Err("That file is no longer there.".into());
     }
@@ -437,8 +469,8 @@ pub fn output_file(root: &Path, ticket: &str, id: &str, file: &str) -> Result<Pa
 }
 
 /// A document as text, or an image as a "data:" address.
-pub fn read_output(root: &Path, ticket: &str, id: &str, file: &str) -> Result<String, String> {
-    let full = output_file(root, ticket, id, file)?;
+pub fn read_output(dir: &Path, file: &str) -> Result<String, String> {
+    let full = output_file(dir, file)?;
     let size = fs::metadata(&full).map_err(|e| e.to_string())?.len();
     let image = image_type(file);
     if size > if image.is_some() { MAX_IMAGE } else { MAX_TEXT } {
@@ -505,16 +537,28 @@ mod tests {
         let items = outputs(&root, "PAY-1");
         let seen: Vec<_> = items.iter().map(|i| (i.kind, i.title.as_str(), i.caption.as_str())).collect();
         assert_eq!(seen, [("doc", "The plan", ""), ("shot", "Refund page", "$9.99")]);
-        assert_eq!(read_output(&root, "PAY-1", &id, "refund-page.png").unwrap(), "data:image/png;base64,YWJjZA==");
+        assert_eq!(read_output(&out, "refund-page.png").unwrap(), "data:image/png;base64,YWJjZA==");
         for bad in ["../meta.json", "../../../../secret.md", "run.sh", "result.json"] {
-            assert!(read_output(&root, "PAY-1", &id, bad).is_err(), "{bad}");
+            assert!(read_output(&out, bad).is_err(), "{bad}");
         }
-        assert!(read_output(&root, "../PAY-1", &id, "plan.md").is_err() && read_output(&root, "PAY-1", "..", "plan.md").is_err());
+        assert!(folder(&root, "../PAY-1", &id).is_err() && folder(&root, "PAY-1", "..").is_err());
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(tmp.path().join("secret.md"), out.join("leak.md")).unwrap();
-            assert!(read_output(&root, "PAY-1", &id, "leak.md").is_err() && outputs(&root, "PAY-1").len() == 2);
+            assert!(read_output(&out, "leak.md").is_err() && outputs(&root, "PAY-1").len() == 2);
         }
+        // What Claude left in the worktree, without what the session has already.
+        let tree = tmp.path().join("tree");
+        fs::create_dir_all(tree.join("docs")).unwrap();
+        fs::write(tree.join("docs/notes.md"), "# My notes\n").unwrap();
+        fs::write(tree.join("refund-page.png"), b"abcd").unwrap();
+        fs::write(tree.join("other.png"), b"abcd").unwrap();
+        fs::write(tree.join("requirements.txt"), "x").unwrap();
+        let new = ["docs/notes.md", "refund-page.png", "other.png", "requirements.txt", "gone.md", "../secret.md"].map(String::from).to_vec();
+        let mut seen: Vec<_> = in_tree(&tree, new, &items).into_iter().map(|i| (i.file, i.title, i.session)).collect();
+        seen.sort();
+        assert_eq!(seen, [("docs/notes.md", "My notes", ""), ("other.png", "other", "")].map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())));
+        assert!(read_output(&tree, "docs/notes.md").is_ok() && read_output(&tree, "../secret.md").is_err());
         // Broken results are passed over.
         fs::write(out.join("result.json"), r#"{"happened":"yes"}"#).unwrap();
         assert!(report(&root, "PAY-1", &id).unwrap().result.is_none());

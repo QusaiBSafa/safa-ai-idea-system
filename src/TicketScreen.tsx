@@ -43,7 +43,8 @@ export function TicketScreen({ id }: { id: string }) {
   );
   const changed = changes?.of === of ? changes.files : undefined;
   const [made, setMade] = useState<Made[]>([]);
-  usePoll(() => api.listOutputs(id).then(setMade, () => setMade([])), 5, [id]);
+  const tree = here?.main ? undefined : here?.path;
+  usePoll(() => api.listOutputs(id, tree).then(setMade, () => setMade([])), 5, [id, tree]);
   const [shown, setShown] = useState("");
   const [sessions, setSessions] = useState<Session[]>([]);
   const loadSessions = () => api.listSessions(id).then(setSessions, () => {});

@@ -324,6 +324,18 @@ try {
   await shot("15-fixed");
   await press("Undo");
   await until("the file to go", () => !readdirSync(tree).includes("CLAUDE.md"));
+  // What Claude leaves in the worktree is listed too, also from a terminal that Snow knows nothing about.
+  mkdirSync(join(tree, "docs"));
+  writeFileSync(join(tree, "docs/email-notes.md"), "# Notes about the email\n\nIt goes to the **owner** only.\n");
+  writeFileSync(join(tree, "settings-page.png"), readFileSync(resolve("src-tauri/icons/icon.png")));
+  await press("Output");
+  await press("settings page");
+  await see("settings-page.png in the worktree");
+  await until("the picture", () => js(`return document.querySelector("img.full")?.naturalWidth > 0`));
+  await press("Notes about the email");
+  await see("It goes to the owner only.");
+  await shot("15-output-of-the-worktree");
+  sh("rm", ["-r", "docs", "settings-page.png"], tree);
   await press("Work");
 
   // Close the worktree, and open it again.

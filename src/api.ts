@@ -183,7 +183,8 @@ export type Changed = { path: string; old: string; kind: string; added: number; 
 export type Against = "base" | "commit";
 export type Found = { path: string; line: number; text: string };
 export type Skill = { name: string; description: string; group: "repo" | "global" };
-export type Output = { session: string; file: string; kind: "shot" | "doc"; title: string; caption: string; from: string; at: number };
+/** `session` is empty for a file of the worktree `tree`, and the other way round. */
+export type Output = { session: string; tree: string; file: string; kind: "shot" | "doc"; title: string; caption: string; from: string; at: number };
 export type Report = {
   running: boolean;
   progress: { done: boolean; text: string }[];
@@ -250,11 +251,11 @@ export const api = {
   findSymbols: (path: string, query: string) => invoke<Found[]>("find_symbols", { path, query }),
   openInEditor: (path: string, file: string) => invoke("open_in_editor", { path, file }),
   listSkills: (path: string) => invoke<Skill[]>("list_skills", { path }),
-  listOutputs: (ticket: string) => invoke<Output[]>("list_outputs", { ticket }),
-  readOutput: (ticket: string, o: Output) => invoke<string>("read_output", { ticket, session: o.session, file: o.file }),
+  listOutputs: (ticket: string, tree?: string) => invoke<Output[]>("list_outputs", { ticket, tree }),
+  readOutput: (ticket: string, o: Output) => invoke<string>("read_output", { ticket, session: o.session, tree: o.tree, file: o.file }),
   sessionReport: (ticket: string, session: string) => invoke<Report>("session_report", { ticket, session }),
-  openOutputFolder: (ticket: string, session: string) => invoke("open_output_folder", { ticket, session }),
-  attachOutput: (ticket: string, o: Output) => invoke("attach_output", { ticket, session: o.session, file: o.file }),
+  openOutputFolder: (ticket: string, o: Output) => invoke("open_output_folder", { ticket, session: o.session, tree: o.tree, file: o.file }),
+  attachOutput: (ticket: string, o: Output) => invoke("attach_output", { ticket, session: o.session, tree: o.tree, file: o.file }),
   listSessions: (ticket: string) => invoke<Session[]>("list_sessions", { ticket }),
   evaluateSession: (ticket: string, session: string) => invoke("evaluate_session", { ticket, session }),
   suggestFix: (path: string, error: string) => invoke<Fix>("suggest_fix", { path, error }),

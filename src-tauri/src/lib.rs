@@ -108,6 +108,14 @@ impl Snow {
         }
         Err("That folder is not part of a connected repository.".into())
     }
+
+    /// Where a file of the Output tab is: in its worktree, or kept with its session.
+    fn output_folder(&self, ticket: &str, session: &str, tree: &str) -> Result<PathBuf, String> {
+        if !tree.is_empty() {
+            return self.folder(tree).map(|(dir, _)| dir);
+        }
+        Ok(sessions::folder(&self.sessions(), ticket, session)?.join("output"))
+    }
 }
 
 #[derive(Serialize)]
@@ -485,13 +493,19 @@ fn undo_fix(app: AppHandle, snow: State<Snow>, path: String, file: String) -> Re
 }
 
 #[tauri::command(async)]
-fn list_outputs(snow: State<Snow>, ticket: String) -> Vec<sessions::Item> {
-    sessions::outputs(&snow.sessions(), &ticket)
+fn list_outputs(snow: State<Snow>, ticket: String, tree: Option<String>) -> Vec<sessions::Item> {
+    let mut list = sessions::outputs(&snow.sessions(), &ticket);
+    // Claude also makes files in the worktree, such as in a terminal that the user opened.
+    if let Some((dir, repo)) = tree.and_then(|t| snow.folder(&t).ok()) {
+        let new = files::new_files(&dir, &repo.base).unwrap_or_default();
+        list.extend(sessions::in_tree(&dir, new, &list));
+    }
+    list
 }
 
 #[tauri::command(async)]
-fn read_output(snow: State<Snow>, ticket: String, session: String, file: String) -> Result<String, String> {
-    sessions::read_output(&snow.sessions(), &ticket, &session, &file)
+fn read_output(snow: State<Snow>, ticket: String, session: String, tree: String, file: String) -> Result<String, String> {
+    sessions::read_output(&snow.output_folder(&ticket, &session, &tree)?, &file)
 }
 
 #[tauri::command(async)]
@@ -500,14 +514,15 @@ fn session_report(snow: State<Snow>, ticket: String, session: String) -> Result<
 }
 
 #[tauri::command(async)]
-fn open_output_folder(app: AppHandle, snow: State<Snow>, ticket: String, session: String) -> Result<(), String> {
-    let dir = sessions::folder(&snow.sessions(), &ticket, &session)?.join("output");
+fn open_output_folder(app: AppHandle, snow: State<Snow>, ticket: String, session: String, tree: String, file: String) -> Result<(), String> {
+    let full = sessions::output_file(&snow.output_folder(&ticket, &session, &tree)?, &file)?;
+    let dir = full.parent().ok_or("That folder is no longer there.")?;
     app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
-fn attach_output(snow: State<Snow>, ticket: String, session: String, file: String) -> Result<(), String> {
-    let path = sessions::output_file(&snow.sessions(), &ticket, &session, &file)?;
+fn attach_output(snow: State<Snow>, ticket: String, session: String, tree: String, file: String) -> Result<(), String> {
+    let path = sessions::output_file(&snow.output_folder(&ticket, &session, &tree)?, &file)?;
     snow.service.call("ticket.attach", json!({ "key": ticket, "path": path })).map(drop)
 }
 
