@@ -145,10 +145,11 @@ fn boot(snow: State<Snow>) -> Result<Boot, String> {
 }
 
 /// Requests that the window may send to the service as they are.
-const ALLOWED: [&str; 28] = [
+const ALLOWED: [&str; 29] = [
     "state", "sync", "tickets.refresh", "reproduce.prompt", "skills.suggest", "review.start", "review.ask", "review.post", "review.verdict",
     "review.clear", "item.done", "item.snooze", "item.reply", "item.draft", "ticket.get", "ticket.comment", "ticket.move", "workflow.suggest",
     "pr.create", "task.save", "task.delete", "task.done", "task.snooze", "task.run", "task.pause", "task.answer", "task.read", "usage.get",
+    "ticket.summary",
 ];
 
 #[tauri::command(async)]
@@ -170,6 +171,8 @@ struct Preferences {
     daily_at: String,
     auto_switch: bool,
     hidden: Vec<String>,
+    workflow: String,
+    review_folders: BTreeMap<String, String>,
 }
 
 #[tauri::command(async)]
@@ -178,6 +181,7 @@ fn set_preferences(snow: State<Snow>, preferences: Preferences) -> Result<(), St
     snow.change(|s| {
         (s.ai, s.ai_auth, s.other_auth) = (p.ai, p.ai_auth, p.other_auth);
         (s.schedule, s.daily_at, s.auto_switch, s.hidden) = (p.schedule, p.daily_at, p.auto_switch, p.hidden);
+        (s.workflow, s.review_folders) = (p.workflow, p.review_folders);
     })
 }
 

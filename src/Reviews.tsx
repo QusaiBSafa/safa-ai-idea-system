@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { open as pickFolder } from "@tauri-apps/plugin-dialog";
 import { api, service, type PullRequest, type Review, type ReviewOptions } from "./api";
-import { ago, checkText, prKey, reviewChip, reviewText, settingsSummary, toReview, verdictText } from "./logic";
+import { ago, checkText, folderOf, prKey, readText, repoKey, reviewChip, reviewText, settingsSummary, shortPath, toReview, verdictText } from "./logic";
 import { CheckErrors } from "./CatchUp";
 import { Action, Choice, Icon, useSnow } from "./ui";
 
@@ -60,13 +61,24 @@ export function Reviews() {
 }
 
 function One({ pr, review }: { pr: PullRequest; review?: Review }) {
-  const { settings, saveSettings, run } = useSnow();
+  const { settings, saveSettings, run, reload } = useSnow();
   const [options, setOptions] = useState<ReviewOptions>(settings.review);
   const [open, setOpen] = useState(false);
   const [keep, setKeep] = useState(false);
   const [skip, setSkip] = useState<number[]>([]);
   const codex = settings.ai === "codex";
+  const ai = codex ? "ChatGPT" : "Claude";
   const id = prKey(pr);
+  const folder = folderOf(settings, pr);
+  const setFolder = (path: string) => saveSettings({ reviewFolders: { ...settings.reviewFolders, [repoKey(pr)]: path } });
+  const choose = () =>
+    run(async () => {
+      const path = await pickFolder({ directory: true, title: `Choose the folder of ${short(pr)}` });
+      if (!path) return;
+      const added = await api.addRepo(path);
+      await reload();
+      setFolder(added.path);
+    });
   const set = (change: Partial<ReviewOptions>) => setOptions((o) => ({ ...o, ...change }));
   const start = () =>
     run(async () => {
@@ -75,7 +87,7 @@ function One({ pr, review }: { pr: PullRequest; review?: Review }) {
         saveSettings({ review: options });
       }
       setSkip([]);
-      await service("review.start", { id, options });
+      await service("review.start", { id, options, folder });
       setOpen(false);
     });
   const ready = review?.status === "ready" ? review : undefined;
@@ -84,6 +96,35 @@ function One({ pr, review }: { pr: PullRequest; review?: Review }) {
   const builds = { passed: "Build passed.", failed: "Build failed.", running: "Build running.", none: "No builds." };
   return (
     <section className="detail" aria-label="Pull request">
+      <div className={`folder-bar ${folder ? "" : "missing"}`}>
+        {folder ? (
+          <>
+            <label htmlFor="folder">
+              <Icon name="folder" size={16} />
+              Folder
+            </label>
+            <select id="folder" className="mono" value={folder} disabled={review?.status === "busy"} onChange={(e) => (e.target.value === "other" ? choose() : setFolder(e.target.value))}>
+              {[...new Set([...settings.repos.map((r) => r.path), folder])].map((p) => (
+                <option key={p} value={p}>
+                  {shortPath(p)}
+                </option>
+              ))}
+              <option value="other">Choose another folder…</option>
+            </select>
+            <small>{ai} can read all the code in it.</small>
+          </>
+        ) : (
+          <>
+            <div>
+              <b>Snow does not know the folder of {short(pr)}</b>
+              <p>Choose it, so that {ai} can read all the code and not only the changes.</p>
+            </div>
+            <button type="button" className="btn small" onClick={choose}>
+              Choose folder
+            </button>
+          </>
+        )}
+      </div>
       <div className="stack">
         <div className="line">
           <span className="chip plain">{hostName(pr)}</span>
@@ -107,14 +148,15 @@ function One({ pr, review }: { pr: PullRequest; review?: Review }) {
           <div className="review-form">
             <div className="line">
               <div>
-                <b>Review with {codex ? "ChatGPT" : "Claude"}</b>
+                <b>Review with {ai}</b>
                 <p>{settingsSummary(options, codex)}</p>
+                {folder && <p>Snow first fetches {pr.branch} with git, then {ai} reviews it. Your own branch and open files stay as they are.</p>}
               </div>
               <button type="button" className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
                 {open ? "Hide settings" : "Change settings"}
               </button>
-              <Action kind="main" busy="Starting…" onClick={start}>
-                {review ? "Review again" : "Review"}
+              <Action kind={folder ? "main" : ""} busy="Starting…" onClick={start}>
+                {!folder ? "Review the changes only" : review ? "Review again" : "Review"}
               </Action>
             </div>
             {open && (
@@ -155,20 +197,27 @@ function One({ pr, review }: { pr: PullRequest; review?: Review }) {
         </>
       )}
       {review?.status === "busy" && (
-        <p className="quiet" aria-live="polite">
-          {codex ? "ChatGPT" : "Claude"} is reading the changes…
-        </p>
+        <div className="terminal-talk" aria-live="polite">
+          {review.folder && (
+            <pre>
+              <span className="dir">{shortPath(review.folder)}</span> $ git fetch origin {pr.branch}
+              {review.head && `\n${readText(pr, review)}`}
+            </pre>
+          )}
+          <p className="note">{!review.folder ? `${ai} is reading the changes…` : review.head ? `${ai} is reading the changes and the code around them…` : "Getting the newest code…"}</p>
+        </div>
       )}
       {ready && (
         <>
           {ready.as === "terminal" ? (
-            <Talk id={id} text={reviewText(pr, ready)} review={ready} name={codex ? "ChatGPT" : "Claude"} />
+            <Talk id={id} text={[readText(pr, ready), reviewText(pr, ready)].filter(Boolean).join("\n\n")} review={ready} name={ai} />
           ) : (
             <div className="stack">
               <div className="line">
                 <h3>{posted && !chosen.length ? "Comments posted" : ready.findings.length ? "Comments ready to post" : "No comments"}</h3>
                 <small>{!ready.findings.length ? "No problems were found." : ready.findings.some((f) => !f.posted) ? "Untick the ones you do not want." : ""}</small>
               </div>
+              {readText(pr, ready) && <p className="quiet">{readText(pr, ready)}</p>}
               <p>{ready.summary}</p>
               {ready.cut && <p className="quiet">The change was too long to read in full.</p>}
               <ul className="drafts">

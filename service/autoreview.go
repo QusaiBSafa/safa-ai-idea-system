@@ -188,7 +188,7 @@ func (a *App) autoReview() {
 			continue
 		}
 		options := s.options()
-		if _, err := a.startReview(id, options, true); err != nil {
+		if _, err := a.startReview(id, options, "", true); err != nil {
 			return // too many are running, so it waits for the next check
 		}
 		a.autoSee(id)

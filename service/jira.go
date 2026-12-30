@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -244,7 +247,18 @@ func (j *jira) detail(ctx context.Context, key string) (*TicketDetail, error) {
 	if j.api.get(ctx, path+"/transitions", nil, &t) == nil && t.Transitions != nil {
 		d.Transitions = t.Transitions
 	}
+	d.Version = d.version()
 	return d, nil
+}
+
+func (d *TicketDetail) version() string {
+	h := sha256.New()
+	parts := []string{d.Title, d.Description}
+	for _, c := range d.Comments {
+		parts = append(parts, c.By, c.Text)
+	}
+	json.NewEncoder(h).Encode(parts)
+	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
 func (j *jira) comment(ctx context.Context, key, text string) error {

@@ -47,7 +47,7 @@ export function Evals({ ticket, tree, sessions, reload }: { ticket: string; tree
         </p>
       </section>
       <section className="view problem-view" aria-label="Evaluation">
-        {!current && <p className="quiet">No sessions yet. Run a workflow step, and its evaluation appears here.</p>}
+        {!current && <p className="quiet">No sessions yet. Run the suggested workflow, and its evaluation appears here.</p>}
         {current && <Result key={current.id} ticket={ticket} tree={tree} session={current} evaluate={() => run(() => api.evaluateSession(ticket, current.id).finally(reload))} />}
       </section>
     </div>

@@ -641,3 +641,26 @@ p.small { font-size: 13px; }
   .bar .meter { width: 56px; }
   .bar > b { min-width: 0; }
 }
+
+/* The suggested prompt */
+.workflow > textarea { font-size: 13px; line-height: 1.55; }
+.workflow .from .link { display: inline; padding: 0; font-size: 13px; }
+.workflow > .line > .end { font-size: 13px; }
+.writing { display: grid; gap: 4px; min-height: 200px; align-content: center; padding: 20px; border: 1px solid var(--line); border-radius: 6px; background: var(--blue-soft); }
+.writing p { color: var(--quiet); font-size: 13px; }
+.rules textarea { line-height: 1.6; }
+
+/* The folder of a review */
+.folder-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -24px -32px 0; padding: 9px 32px; border-bottom: 1px solid var(--line); background: var(--page); }
+.folder-bar label { display: inline-flex; align-items: center; gap: 7px; }
+.folder-bar select { width: auto; max-width: 100%; min-height: 34px; padding-top: 4px; padding-bottom: 4px; }
+.folder-bar.missing { padding-top: 14px; padding-bottom: 14px; background: var(--wait); border: 0; color: #3d2600; }
+.folder-bar.missing > div { flex: 1 1 260px; }
+.terminal-talk .dir { color: #8fc1f0; }
+
+/* The summary of a ticket */
+.summary { flex: none; display: grid; gap: 4px; padding: 12px 24px 14px; border-bottom: 1px solid var(--line); background: #fff; }
+.summary.shut { padding-top: 5px; padding-bottom: 5px; }
+.summary .link { padding: 0; font-size: 13px; }
+.summary ul { max-width: 110ch; padding-left: 18px; list-style: disc; }
+.summary li { overflow-wrap: anywhere; }

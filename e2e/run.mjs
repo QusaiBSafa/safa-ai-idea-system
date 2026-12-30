@@ -28,6 +28,15 @@ sh("git", ["remote", "add", "origin", "git@bitbucket.org:acme/payments-api.git"]
 sh("git", ["add", "."], repo);
 sh("git", ["commit", "-q", "-m", "First"], repo);
 sh("git", ["push", "-q", "-u", "origin", "main"], repo);
+// Somebody else's branch is only on the server, so a review has to fetch it.
+const other = join(home, "other");
+sh("git", ["clone", "-q", "server/acme/payments-api.git", other]);
+sh("git", ["checkout", "-q", "-b", "cache-rates"], other);
+writeFileSync(join(other, "rates.go"), "package keys\n");
+sh("git", ["add", "."], other);
+sh("git", ["commit", "-q", "-m", "Cache the rates"], other);
+sh("git", ["push", "-q", "origin", "cache-rates"], other);
+const head = sh("git", ["rev-parse", "--short=12", "HEAD"], other);
 
 writeFileSync(join(home, "hook.cjs"), `const { hooks, statusLine } = JSON.parse(require("fs").readFileSync(process.argv[2]));
 const { command, args } = hooks.PostToolUseFailure[0].hooks[0];
@@ -79,10 +88,15 @@ if [ "$1" = "-p" ]; then
   case "$*" in *--permission-mode*) exec node ${join(home, "task.cjs")} ;; esac
   asked=$(cat)
   case "$asked" in
-    *"Suggest a workflow"*) echo '[{"name":"Plan the expiry warning","prompt":"Read keys.go for PAY-493."},{"name":"Send the email","prompt":"Write PAY-493."}]' ;;
+    *"Summarize the Jira ticket"*)
+      echo x >> ${join(home, "summaries.txt")}
+      echo '["Merchants learn too late that an API key has expired.","Email the account owner 14 days before."]' ;;
+    *"Write one prompt that"*)
+      echo "$asked" > ${join(home, "workflow.txt")}
+      echo 'Read keys.go for PAY-493.' ;;
     *"to reproduce the issue"*) echo 'Reproduce PAY-493 (Warn before an API key expires). Do not change any code.' ;;
     *"My last question: Is it safe to merge?"*) echo 'Not yet. The map in keys.go, line 2 grows without a limit.' ;;
-    *'"findings"'*) echo '{"summary":"Keeps the currency rates for an hour.","decision":"comment","findings":[{"severity":"serious","path":"keys.go","line":2,"comment":"The map is never emptied."}]}' ;;
+    *'"findings"'*) ls > ${join(home, "reviewed.txt")}; echo '{"summary":"Keeps the currency rates for an hour.","decision":"comment","findings":[{"severity":"serious","path":"keys.go","line":2,"comment":"The map is never emptied."}]}' ;;
     *"Evaluate a finished session"*)
       echo "$asked" > ${join(home, "evaluated.txt")}
       echo '{"summary":"Added the constant for the warning, but no email is sent yet.","asked":{"result":"partly","reason":"Only the constant was added.","evidence":"keys.go:3"},"tests":{"result":"none"},"scope":{"result":"pass","reason":"Only keys.go changed.","evidence":"keys.go"},"rules":{"result":"none","reason":"There is no CLAUDE.md.","evidence":""}}' ;;
@@ -125,7 +139,7 @@ git add keys.go && git commit -q -m "Warn 14 days before a key expires" && echo 
 chmodSync(join(bin, "claude"), 0o755);
 writeFileSync(join(home, ".profile"), `PATH="${bin}:$PATH"\n`);
 
-const { server, sent } = await start(PORT);
+const { server, sent } = await start(PORT, head);
 const app = resolve("src-tauri/target/debug/snow");
 const driver = spawn("tauri-driver", [], { stdio: "inherit", env: { ...process.env, SNOW_TEST: "1", SNOW_TEST_SERVER: `http://127.0.0.1:${PORT}`, SHELL: "/bin/sh", PATH: `${bin}:${process.env.PATH}` } });
 
@@ -214,6 +228,10 @@ try {
   await press("Claude and ChatGPT");
   await see("Signed in through Claude Code. Max plan.");
   await shot("1-settings-ai");
+  await press("Suggested workflow");
+  await type("What Claude should consider", "If this is a new feature: show me a plan first.");
+  await see("Uses your text");
+  await shot("1-settings-workflow");
   await press("Jira and other tools");
   await see(`127.0.0.1:${PORT}, as me@acme.test`);
   await press("Connect GitHub");
@@ -244,8 +262,8 @@ try {
   await shot("3-tickets");
   await press("PAY-493");
   await see("Email the account owner 14 days");
-  await press("Fit to this ticket");
-  await see("Plan the expiry warning");
+  await see("Merchants learn too late that an API key has expired.");
+  await see("Create the worktree first.");
   await shot("4-ticket");
 
   // Worktree, terminal, step, push, pull request
@@ -258,6 +276,9 @@ try {
   await call("POST", `${session}/actions`, { actions: [{ type: "key", id: "keyboard", actions: keys }] });
   await until("typing in the terminal", () => readdirSync(tree).includes("typed.txt") && readFileSync(join(tree, "typed.txt"), "utf8").trim() === `${tree}\nthe quick brown fox jumps over the lazy dog`);
   sh("rm", ["typed.txt"], tree);
+  await until("the prompt", () => js(`return document.querySelector(".workflow textarea")?.value === "Read keys.go for PAY-493."`));
+  assert.ok(readFileSync(join(home, "workflow.txt"), "utf8").includes("If this is a new feature: show me a plan first."), "the text in Settings is used");
+  await shot("5-prompt");
   await press("Run in a terminal");
   await see("1 commit not pushed yet.", 20);
   await shot("5-in-progress");
@@ -293,7 +314,7 @@ try {
   await press("Skills");
   await see("/run-app");
   await shot("10-skills");
-  await press("Steps");
+  await press("Prompt", ".workflow");
   await press("Reproduce the issue");
   await see("The issue happened", 20);
   await shot("11-reproduced");
@@ -308,7 +329,7 @@ try {
   await shot("13-document");
   // The first session has ended, so it was evaluated without a button.
   await press("Evals");
-  await press("Plan the expiry warning", "section[aria-label='Claude sessions']");
+  await press("Suggested workflow", "section[aria-label='Claude sessions']");
   await see("Added the constant for the warning", 30);
   await see("The last test run ended with an error.");
   const evaluated = readFileSync(join(home, "evaluated.txt"), "utf8");
@@ -358,6 +379,9 @@ try {
   // First as a summary in the terminal, with a question about it.
   await press("Review", "section[aria-label='Pull request']");
   await see("Suggested decision: comment", 30);
+  await see(`payments-api, cache-rates at ${head.slice(0, 7)}`);
+  assert.ok(readFileSync(join(home, "reviewed.txt"), "utf8").includes("rates.go"), "the review reads the pull request's own code");
+  assert.ok(!readdirSync(repo).includes("rates.go") && sh("git", ["worktree", "list"], repo).split("\n").every((l) => !l.includes("snow-review-")), "the user's folder stays as it is");
   await type("Ask Claude about this summary", "Is it safe to merge?\uE007");
   await see("grows without a limit", 30);
   await shot("18-review-question");
@@ -436,7 +460,7 @@ try {
   await shot("27-account");
   await press("Close", ".accounts");
   await press("PAY-493");
-  await press("Run in a terminal");
+  await press("Run again", ".workflow");
   await see("184k tokens in this session so far", 30);
   await see("All 3 sessions of this ticket: 552k");
   await shot("28-tokens");
@@ -489,6 +513,8 @@ try {
   await until("the parts that stay collapsed", () => js(`return document.querySelectorAll(".strip").length === 2`));
   await press("Expand workflow");
   await see("Pull request #330");
+  await see("Merchants learn too late that an API key has expired.");
+  assert.equal(readFileSync(join(home, "summaries.txt"), "utf8"), "x\n", "a summary is written once");
   const files = sh("sh", ["-c", `grep -rlE 'xoxp-e2e|e2e-jira|e2e-bitbucket' "$0" --include='*.json' || true`, home]);
   assert.equal(files, "", "tokens must stay in the keychain");
   await call("DELETE", session);

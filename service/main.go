@@ -47,6 +47,7 @@ type params struct {
 	Skills      []Skill       `json:"skills"`
 	Error       string        `json:"error"`
 	Options     ReviewOptions `json:"options"`
+	Folder      string        `json:"folder"`
 	Indexes     []int         `json:"indexes"`
 	Verdict     string        `json:"verdict"`
 	Session     sessionFacts  `json:"session"`
@@ -110,7 +111,7 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 		return a.evaluate(ctx, cfg, p.Path, p.Key, p.Session)
 	case "review.start":
 		options := p.Options.checked()
-		pr, err := a.startReview(p.ID, options, false)
+		pr, err := a.startReview(p.ID, options, p.Folder, false)
 		if err != nil {
 			return nil, err
 		}
@@ -198,11 +199,29 @@ func (a *App) handle(ctx context.Context, method string, raw json.RawMessage) (a
 		if err != nil {
 			return nil, err
 		}
-		answer, err := a.ask(ctx, cfg, r.Path, workflowPrompt(t), true)
+		answer, err := a.ask(ctx, cfg, r.Path, workflowPrompt(t, cfg.Settings.Workflow, a.openComments(p.Key)), true)
 		if err != nil {
 			return nil, err
 		}
-		return parseSteps(answer)
+		return parsePrompt(answer)
+	case "ticket.summary":
+		t, err := j.detail(ctx, p.Key)
+		if err != nil {
+			return nil, err
+		}
+		dir, err := emptyDir(cfg.DataDir)
+		if err != nil {
+			return nil, err
+		}
+		answer, err := a.ask(ctx, cfg, dir, summaryPrompt(t), false)
+		if err != nil {
+			return nil, err
+		}
+		lines, err := parseSummary(answer)
+		if err != nil {
+			return nil, err
+		}
+		return Summary{lines, t.Version}, nil
 	}
 	return nil, fmt.Errorf("unknown method %q", method)
 }

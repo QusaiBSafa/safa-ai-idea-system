@@ -33,7 +33,9 @@ const pulls = [
   pull(318, "Cache currency rates for one hour", "Tomás Vega", "cache-rates", [["Qusai", false]], 5),
 ];
 
-export function start(port) {
+/** `head` is the latest commit of pull request 318. */
+export function start(port, head) {
+  pulls.find((p) => p.id === 318).source.commit.hash = head;
   const sent = [];
   const answer = (path, q, body) => {
     if (body) sent.push({ path, body });

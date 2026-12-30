@@ -104,7 +104,7 @@ fn edit_rule(dir: &Path) -> String {
     format!("Edit(/{path}/**)")
 }
 
-/// How to open a workflow step in a terminal. Pushing is left to Snow's own
+/// How to open a prompt in a terminal. Pushing is left to Snow's own
 /// button: Claude Code is told not to push, and Codex's sandbox has no network.
 pub fn step(ai: &str, tools: &BTreeMap<String, String>, prompt: &str, run: &Run) -> Result<Launch, String> {
     let program = program(ai, tools)?;

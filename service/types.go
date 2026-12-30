@@ -20,6 +20,11 @@ type Settings struct {
 
 	// Hidden lists what the user switched off, such as "reviews" or "evals".
 	Hidden []string `json:"hidden"`
+	// Workflow is what the user wants in each suggested workflow, in their words.
+	Workflow string `json:"workflow"`
+	// ReviewFolders are the folders that the user chose for reviews, by
+	// "host:owner/name". Others are found by their remote.
+	ReviewFolders map[string]string `json:"reviewFolders"`
 }
 
 func (s Settings) hides(name string) bool { return slices.Contains(s.Hidden, name) }
@@ -101,6 +106,8 @@ type TicketDetail struct {
 	Description string       `json:"description"`
 	Comments    []Message    `json:"comments"`
 	Transitions []Transition `json:"transitions"`
+	// Version changes with the text and the comments, not with the status.
+	Version string `json:"version"`
 }
 
 type Transition struct {

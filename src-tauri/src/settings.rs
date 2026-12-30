@@ -21,6 +21,10 @@ pub struct Settings {
     pub auto_review: AutoReview,
     /// What the user switched off, such as "reviews" or "evals".
     pub hidden: Vec<String>,
+    /// What the user wants in each suggested workflow, in their own words.
+    pub workflow: String,
+    /// Folders that the user chose for reviews, by "host:owner/name".
+    pub review_folders: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -38,6 +42,8 @@ impl Default for Settings {
             review: Review::default(),
             auto_review: AutoReview::default(),
             hidden: vec![],
+            workflow: String::new(),
+            review_folders: BTreeMap::new(),
         }
     }
 }
@@ -225,7 +231,7 @@ pub fn store<T: Serialize>(file: &Path, value: &T) -> Result<(), String> {
     write().map_err(|e| format!("Snow could not save {}: {e}", file.display()))
 }
 
-/// What Snow remembers for each ticket: its workflow and its worktree.
+/// What Snow remembers for each ticket: its prompts, its summary and its worktree.
 pub type Work = BTreeMap<String, Value>;
 
 #[cfg(test)]

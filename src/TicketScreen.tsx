@@ -7,13 +7,14 @@ import { Evals } from "./Evals";
 import { Files, type Spot } from "./Files";
 import { Output } from "./Output";
 import { Reproduce } from "./Reproduce";
-import { Skills } from "./Skills";
+import { Summary } from "./Summary";
+import { Workflow } from "./Workflow";
 import { isShown, ticketTabs, type Tab } from "./hidden";
-import { branchName, failedChecks, openTree, prFor, repoOf, standardSteps, withComments } from "./logic";
+import { branchName, failedChecks, openTree, prFor, repoOf } from "./logic";
 import { tokens } from "./taskLogic";
 import { openTerminal, useSessions, type Session as Terminal } from "./terminals";
 import { TokensPanel } from "./Usage";
-import { Action, Choice, Dialog, Icon, PanelButton, Terminals, usePoll, useSnow } from "./ui";
+import { Action, Dialog, Icon, PanelButton, Terminals, usePoll, useSnow } from "./ui";
 
 export function TicketScreen({ id }: { id: string }) {
   const { state, trees, work, go, settings, saveWork, run, reloadTrees, usage, shut } = useSnow();
@@ -64,11 +65,11 @@ export function TicketScreen({ id }: { id: string }) {
 
   const stage = pr?.state === "merged" ? 4 : pr ? 2 : linked ? 1 : 0;
 
-  /** Every step and terminal needs a worktree, so nothing runs in the main folder by accident. */
+  /** Every prompt needs a worktree, so nothing runs in the main folder by accident. */
   const start = (step: Step) =>
     run(async () => {
-      if (!here || here.main) throw new Error("Create a worktree first. Steps run there, so your main folder stays as it is.");
-      await openTerminal("step", here.path, step.name, withComments(step.prompt, /answer|comment|feedback/i.test(step.name) ? pr : undefined), id);
+      if (!here || here.main) throw new Error("Create a worktree first. Prompts run there, so your main folder stays as it is.");
+      await openTerminal("step", here.path, step.name, step.prompt, id);
     });
 
   const ship = here && !here.main && <Ship key={here.path} tree={here} ticket={ticket} pr={pr} seeChanges={tab === "changes" ? undefined : () => setTab("changes")} />;
@@ -112,6 +113,7 @@ export function TicketScreen({ id }: { id: string }) {
         {here && <TreeBar here={here} linked={linked} pick={setPath} close={() => setClosing(true)} />}
       </div>
       {closing && linked && <CloseDialog ticket={ticket} tree={linked} done={() => setClosing(false)} />}
+      {tab === "work" && <Summary key={id} ticket={ticket} />}
       <div className={`bench ${shut.left ? "no-left" : ""} ${shut.right ? "no-right" : ""}`} hidden={tab !== "work"}>
         {shut.left ? <Strip panel="left" name="Ticket details" /> : <Info ticket={ticket} />}
         <section className="center" aria-label="Worktree and terminals">
@@ -179,7 +181,7 @@ export function TicketScreen({ id }: { id: string }) {
               setTab("output");
             }}
           />
-          <Workflow ticket={ticket} repo={here?.repo ?? repo} path={place} start={start} sessions={sessions} />
+          <Workflow ticket={ticket} repo={here?.repo ?? repo} tree={here} path={place} start={start} sessions={sessions} shown={tab === "work"} />
         </section>}
       </div>
       {here && tab === "changes" && (
@@ -563,82 +565,6 @@ function PullPanel({ pr }: { pr: PullRequest }) {
         <Icon name="out" size={15} />
         Open in {host}
       </button>
-    </div>
-  );
-}
-
-function Workflow({ ticket, repo, path, start, sessions }: { ticket: Ticket; repo: string; path: string; start: (s: Step) => Promise<unknown> | void; sessions: Session[] }) {
-  const { work, saveWork, run, settings, usage } = useSnow();
-  const used = (step: Step) => {
-    const own = sessions.filter((s) => s.name === step.name);
-    const sum = own.reduce((n, s) => n + (usage?.sessions[s.id]?.total ?? 0), 0);
-    if (!sum) return "";
-    return own.some((s) => s.running) ? `Running, ${tokens(sum)}` : `${tokens(sum)} tokens`;
-  };
-  const steps = work[ticket.key]?.steps ?? standardSteps(ticket);
-  const now = steps.findIndex((s) => !s.done);
-  const [open, setOpen] = useState(now);
-  const [view, setView] = useState<"steps" | "skills">("steps");
-  const ai = settings.ai === "codex" ? "ChatGPT" : "Claude";
-  const set = (i: number, change: Partial<Step>) => saveWork(ticket.key, { steps: steps.map((s, j) => (j === i ? { ...s, ...change } : s)) });
-  return (
-    <div className="workflow">
-      <div className="line">
-        <h2>Suggested workflow</h2>
-        <Choice label="Show" value={view} onChange={setView} options={[["steps", "Steps"], ["skills", "Skills"]]} />
-      </div>
-      {view === "skills" ? (
-        <Skills ticket={ticket} repo={repo} path={path} start={start} />
-      ) : (
-        <>
-      <Action
-        kind="small fit"
-        busy={`${ai} is reading…`}
-        disabled={!repo}
-        onClick={() =>
-          run(async () => {
-            saveWork(ticket.key, { steps: await service<Step[]>("workflow.suggest", { key: ticket.key, repo }) });
-            setOpen(0);
-          })
-        }
-      >
-        Fit to this ticket
-      </Action>
-      <ol>
-        {steps.map((s, i) => (
-          <li key={i} className={s.done ? "done" : i === now ? "now" : ""}>
-            <button type="button" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}>
-              <i>{s.done ? <Icon name="check" size={13} /> : i + 1}</i>
-              {s.name}
-              <small className={used(s) ? "used" : ""}>{used(s) ? used(s) : s.done ? "Done" : open === i ? "Hide prompt" : "Show prompt"}</small>
-            </button>
-            {open === i && (
-              <div>
-                <textarea aria-label={`Prompt for ${s.name}`} rows={5} value={s.prompt} onChange={(e) => set(i, { prompt: e.target.value })} />
-                <div className="line">
-                  <Action kind="small main" onClick={() => start(s)}>
-                    <Icon name="play" size={14} />
-                    Run in a terminal
-                  </Action>
-                  <button
-                    type="button"
-                    className="btn small"
-                    onClick={() => {
-                      set(i, { done: !s.done });
-                      if (!s.done) setOpen(i + 1);
-                    }}
-                  >
-                    {s.done ? "Mark as not done" : "Mark as done"}
-                  </button>
-                </div>
-              </div>
-            )}
-          </li>
-        ))}
-      </ol>
-        </>
-      )}
-      <p className="quiet">Snow pushes code and opens pull requests only when you press the button.</p>
     </div>
   );
 }

@@ -49,7 +49,7 @@ export function Reproduce({ ticket, repo, tree, showOutput }: { ticket: Ticket; 
   }
   const start = () =>
     run(async () => {
-      if (!tree || tree.main) throw new Error("Create a worktree first. Steps run there, so your main folder stays as it is.");
+      if (!tree || tree.main) throw new Error("Create a worktree first. Prompts run there, so your main folder stays as it is.");
       const text = prompt.trim() || (await write());
       if (!text) return;
       const terminal = await openTerminal("reproduce", tree.path, "Reproduce", text, ticket.key);

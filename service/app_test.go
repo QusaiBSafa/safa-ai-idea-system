@@ -216,23 +216,35 @@ func TestAI(t *testing.T) {
 	a, _ := f.app(t)
 	a.sync(context.Background())
 	bin := filepath.Join(t.TempDir(), "claude")
-	os.WriteFile(bin, []byte("#!/bin/sh\ncat > \"$0.in\"\necho \"$@\" > \"$0.args\"\necho \"key=$ANTHROPIC_API_KEY\" > \"$0.env\"\necho 'Here you go: [{\"name\":\"Plan\",\"prompt\":\"Read PAY-482\"}]'\n"), 0o755)
+	os.WriteFile(bin, []byte("#!/bin/sh\ncat > \"$0.in\"\necho \"$@\" > \"$0.args\"\necho \"key=$ANTHROPIC_API_KEY\" > \"$0.env\"\ncat \"$0.out\"\n"), 0o755)
+	os.WriteFile(bin+".out", []byte("```\nFinish PAY-482.\n```"), 0o600)
 	t.Setenv("ANTHROPIC_API_KEY", "from-the-shell")
 	cfg := a.cfg
 	cfg.Tools = map[string]string{"claude": bin}
+	cfg.Settings.Workflow = "If this is a bug, write a test first."
 	a.configure(cfg)
 	got, err := a.handle(context.Background(), "workflow.suggest", json.RawMessage(`{"key":"PAY-482","repo":`+quote(os.TempDir())+`}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := got.([]Step); len(s) != 1 || s[0].Name != "Plan" {
-		t.Errorf("%+v", s)
+	if got != "Finish PAY-482." {
+		t.Errorf("%+v", got)
 	}
 	in, _ := os.ReadFile(bin + ".in")
 	args, _ := os.ReadFile(bin + ".args")
 	env, _ := os.ReadFile(bin + ".env")
 	if !strings.Contains(string(in), "Retry for 72 hours") || strings.Contains(string(args), "PAY-482") {
 		t.Errorf("the ticket must go in on standard input only. args: %s", args)
+	}
+	for _, want := range []string{"If this is a bug, write a test first.", "review comments", "Please add a limit"} {
+		if !strings.Contains(string(in), want) {
+			t.Errorf("the AI was not told %q:\n%s", want, in)
+		}
+	}
+	os.WriteFile(bin+".out", []byte(`Here: ["One.", " ", "Two\nlines.", "3", "4", "5", "6"]`), 0o600)
+	got, err = a.handle(context.Background(), "ticket.summary", json.RawMessage(`{"key":"PAY-482"}`))
+	if s, ok := got.(Summary); err != nil || !ok || len(s.Lines) != 5 || s.Lines[1] != "Two lines." || s.Version == "" {
+		t.Errorf("%+v %v", got, err)
 	}
 	if string(env) != "key=\n" {
 		t.Errorf("a key from the shell reached a plan user: %s", env)

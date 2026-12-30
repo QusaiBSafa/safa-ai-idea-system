@@ -14,7 +14,7 @@ func TestQuestionsAboutAReview(t *testing.T) {
 	if _, _, err := a.startTalk(bbID, "Why?"); err == nil {
 		t.Fatal("there is no review to ask about")
 	}
-	p, err := a.startReview(bbID, ReviewOptions{Model: "opus", Effort: "high"}.checked(), false)
+	p, err := a.startReview(bbID, ReviewOptions{Model: "opus", Effort: "high"}.checked(), "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

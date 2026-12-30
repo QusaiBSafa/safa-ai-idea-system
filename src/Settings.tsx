@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Hideable } from "./api";
 import { bottom, describe, isShown, mustStay, sidebar, tabs } from "./hidden";
 import { CheckSchedule, isTool, KeyForm, programName, RepoRows, SignIn, toolList, ToolRows, type AI } from "./setup";
@@ -13,6 +13,7 @@ export function SettingsScreen({ first = "show" }: { first?: SettingsPart }) {
   const parts: [SettingsPart, string, string][] = [
     ["show", "Show and hide", hidden ? `${hidden} hidden` : "Everything is shown"],
     ["ai", "Claude and ChatGPT", `${accountName(settings.ai)} is in use`],
+    ["workflow", "Suggested workflow", settings.workflow.trim() ? "Uses your text" : "The AI decides"],
     ["tools", "Jira and other tools", broken.length === 1 ? `${broken[0].title} has a problem` : broken.length ? `${broken.length} have a problem` : `${connected.filter(isTool).length} connected`],
     ["repos", "Repositories", `${settings.repos.length} added`],
     ["checks", "Catch-up", { often: "Checks every 10 minutes", hourly: "Checks every hour", daily: "Checks once a day", manual: "Checks when you ask" }[settings.schedule]],
@@ -41,6 +42,7 @@ export function SettingsScreen({ first = "show" }: { first?: SettingsPart }) {
               <p className="quiet small">Snow never sees your password. API keys stay in the keychain of this computer.</p>
             </>
           )}
+          {part === "workflow" && <WorkflowText />}
           {part === "tools" && (
             <>
               <Heading title="Jira and other tools">Snow reads your tickets, messages and pull requests from these. Your tokens stay in the keychain of this computer.</Heading>
@@ -71,6 +73,43 @@ const Heading = ({ title, children }: { title: string; children: string }) => (
     <p>{children}</p>
   </div>
 );
+
+const example = "If this is a bug:\n1. Write a test that fails because of the bug.\n2. Fix the cause.\n3. Run all tests.\n\nIf this is a new feature:\n1. Show me a plan and wait for my OK.\n2. Build it with tests.";
+
+function WorkflowText() {
+  const { settings, saveSettings } = useSnow();
+  const name = accountName(settings.ai);
+  const [text, setText] = useState(settings.workflow);
+  // Saved a moment after the last key, and when the user leaves.
+  const unsaved = useRef<string>(undefined);
+  const save = () => {
+    if (unsaved.current !== undefined) saveSettings({ workflow: unsaved.current });
+    unsaved.current = undefined;
+  };
+  const latest = useRef(save);
+  latest.current = save;
+  useEffect(() => {
+    const timer = setTimeout(() => latest.current(), 500);
+    return () => clearTimeout(timer);
+  }, [text]);
+  useEffect(() => () => latest.current(), []);
+  return (
+    <>
+      <Heading title="Suggested workflow">{`When you open a ticket's worktree, ${name} writes one prompt to finish that ticket. Say here how you like to work, and ${name} follows it in each prompt.`}</Heading>
+      <label className="rules">
+        What {name} should consider
+        <textarea rows={13} maxLength={8000} value={text} placeholder={example} onBlur={save} onChange={(e) => {
+          unsaved.current = e.target.value;
+          setText(e.target.value);
+        }} />
+      </label>
+      <p className="quiet">
+        Write it in your own words. You can name kinds of tickets, projects, skills or commands. If you leave it empty, {name} decides from the ticket and the code.
+      </p>
+      <p className="told">Changes are saved as you type and count for new prompts. To use them on a ticket that already has a prompt, press Write again there.</p>
+    </>
+  );
+}
 
 function ShowAndHide() {
   const { settings, saveSettings, say } = useSnow();
