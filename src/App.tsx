@@ -41,7 +41,7 @@ export function App() {
   const [said, setSaid] = useState<{ text: string; undo?: () => unknown }>();
   const say = useCallback((text: string, undo?: () => unknown) => setSaid(text ? { text, undo } : undefined), []);
   const [usage, setUsage] = useState<Usage>();
-  const [shut, setShut] = useState<Record<Panel, boolean>>(() => ({ left: false, right: false, tokens: false, ...kept.read("shut", {}) }));
+  const [shut, setShut] = useState<Record<Panel, boolean>>(() => ({ left: false, right: false, tokens: false, summary: false, ...kept.read("shut", {}) }));
   // Slow work saves its result later, so it must add to what is saved by then.
   const latest = useRef(work);
   latest.current = work;

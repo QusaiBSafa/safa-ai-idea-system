@@ -33,7 +33,7 @@ export function Connect() {
               <p>
                 {found
                   ? `Sign in inside ${program}. Snow never sees your password. What you ask it to do counts toward your ${settings.aiAuth === "key" ? "API account" : "plan"}.`
-                  : `Snow works without it, but drafts and workflow steps need it. Install it, then restart Snow.`}
+                  : `Snow works without it, but drafts, summaries and suggested workflows need it. Install it, then restart Snow.`}
               </p>
             </div>
             <Choice

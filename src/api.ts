@@ -17,7 +17,7 @@ export type Item = {
   canReply: boolean;
 };
 export type Ticket = { key: string; title: string; status: string; category: string; url: string; updated: string };
-export type TicketDetail = Ticket & { description: string; comments: Message[]; transitions: { id: string; name: string }[] };
+export type TicketDetail = Ticket & { description: string; comments: Message[]; transitions: { id: string; name: string }[]; version: string };
 export type PullRequest = {
   host: "bitbucket" | "github";
   repo: string;
@@ -60,6 +60,11 @@ export type Review = {
   at: string;
   /** Missing in reviews from before questions could be asked. */
   talk?: Turn[] | null;
+  /** The commit that was reviewed. */
+  head?: string;
+  folder?: string;
+  /** The code around the changes that the AI could read. Missing in older reviews. */
+  read?: "branch" | "base" | "";
 };
 export type ReviewOptions = { model: string; effort: string; show: string; prompt: string };
 export type Task = {
@@ -145,6 +150,10 @@ export type Settings = {
   review: ReviewOptions;
   autoReview: AutoReview;
   hidden: Hideable[];
+  /** What the user wants in each suggested workflow. */
+  workflow: string;
+  /** The folders chosen for reviews, by "host:owner/name". */
+  reviewFolders: Record<string, string>;
 };
 /** What the user can switch off in Settings: screens, tabs of a ticket, and the usage bar. */
 export type Hideable = "catchup" | "tickets" | "reviews" | "tasks" | "trees" | "work" | "changes" | "files" | "output" | "evals" | "bar";
@@ -160,9 +169,14 @@ export type AutoReview = {
   repos: string[];
   skipDrafts: boolean;
 };
-export type Step = { name: string; prompt: string; done?: boolean };
+/** A prompt to run, and the name of its terminal. */
+export type Step = { name: string; prompt: string };
 export type Work = {
-  steps?: Step[];
+  /** The suggested workflow, and whether the user changed it. */
+  prompt?: string;
+  promptEdited?: boolean;
+  /** `version` is the one of the ticket that was read. */
+  summary?: { lines: string[]; version: string };
   /** The prompt that reproduces the issue, and the last session that ran it. */
   reproduce?: string;
   reproduceSession?: string;
@@ -227,8 +241,8 @@ export const service = <T = unknown>(method: string, params: Record<string, unkn
 
 export const api = {
   boot: () => invoke<Boot>("boot"),
-  setPreferences: ({ ai, aiAuth, otherAuth, schedule, dailyAt, autoSwitch, hidden }: Settings) =>
-    invoke("set_preferences", { preferences: { ai, aiAuth, otherAuth, schedule, dailyAt, autoSwitch, hidden } }),
+  setPreferences: ({ ai, aiAuth, otherAuth, schedule, dailyAt, autoSwitch, hidden, workflow, reviewFolders }: Settings) =>
+    invoke("set_preferences", { preferences: { ai, aiAuth, otherAuth, schedule, dailyAt, autoSwitch, hidden, workflow, reviewFolders } }),
   setReview: (review: ReviewOptions) => invoke("set_review", { review }),
   setAutoReview: (autoReview: AutoReview) => invoke("set_auto_review", { autoReview }),
   connect: (name: ServiceName, secret: string, url = "", email = "") => invoke<string>("connect", { service: name, secret, url, email }),

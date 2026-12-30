@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -86,7 +87,7 @@ const answer = `{"summary":"Caches the rates.","decision":"approve","findings":[
 const bbID, ghID = "bitbucket:acme/payments-api#318", "github:acme/web#7"
 
 func review(t *testing.T, a *App, id string) *Review {
-	p, err := a.startReview(id, ReviewOptions{Show: "comments"}.checked(), false)
+	p, err := a.startReview(id, ReviewOptions{Show: "comments"}.checked(), "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestReviewAndPostOnBitbucket(t *testing.T) {
 	f, a, seen := reviewSetup(t, answer)
 	ctx := context.Background()
 	r := review(t, a, bbID)
-	if r == nil || r.Status != "ready" || len(r.Findings) != 2 || r.Head != "c318" {
+	if r == nil || r.Status != "ready" || len(r.Findings) != 2 || r.Head != "c318" || r.Read != "base" {
 		t.Fatalf("%+v", r)
 	}
 	raw, _ := os.ReadFile(seen)
@@ -146,6 +147,72 @@ func TestReviewAndPostOnBitbucket(t *testing.T) {
 		if _, ok := f.posts["/bitbucket/repositories/acme/payments-api/pullrequests/318"+end]; !ok {
 			t.Error("not posted:", end)
 		}
+	}
+}
+
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatal(args, string(out))
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// The branch of the pull request is only on the server when the review starts.
+func TestAReviewReadsTheCodeOfThePullRequest(t *testing.T) {
+	f, a, seen := reviewSetup(t, answer)
+	repo := a.config().Settings.Repos[0].Path
+	root := filepath.Dir(repo)
+	server, other := filepath.Join(root, "server.git"), filepath.Join(root, "other")
+	gitOut(t, root, "clone", "-q", "--bare", repo, server)
+	gitOut(t, repo, "remote", "add", "origin", server)
+	gitOut(t, root, "clone", "-q", server, other)
+	gitOut(t, other, "checkout", "-q", "-b", "cache")
+	os.WriteFile(filepath.Join(other, "only-in-the-branch.go"), []byte("package rates\n"), 0o600)
+	os.Symlink(filepath.Join(repo, ".env"), filepath.Join(other, "link"))
+	gitOut(t, other, "add", ".")
+	gitOut(t, other, "-c", "user.name=T", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "Cache")
+	gitOut(t, other, "push", "-q", "origin", "cache")
+	head := gitOut(t, other, "rev-parse", "--short=12", "HEAD")
+	f.routes["/bitbucket/repositories/acme/payments-api/pullrequests/318"] = `{"id":318,"source":{"commit":{"hash":"` + head + `"}}}`
+	before := gitOut(t, repo, "rev-parse", "HEAD")
+
+	// The stand-in also says whether the link is still a link.
+	bin := a.config().Tools["claude"]
+	os.WriteFile(bin, []byte("#!/bin/sh\n{ ls -A; [ -L link ] && echo IS-A-LINK; cat; } > "+seen+"\ncat "+filepath.Join(root, "answer")+"\n"), 0o755)
+
+	r := review(t, a, bbID)
+	if r.Status != "ready" || r.Read != "branch" || r.Folder != repo || r.Head != head {
+		t.Fatalf("%+v", r)
+	}
+	raw, _ := os.ReadFile(seen)
+	if text := string(raw); !strings.Contains(text, "only-in-the-branch.go") || !strings.Contains(text, "with its changes") || strings.Contains(text, "IS-A-LINK") {
+		t.Error(text)
+	}
+	if now := gitOut(t, repo, "rev-parse", "HEAD"); now != before || gitOut(t, repo, "branch", "--show-current") != "main" || len(strings.Split(gitOut(t, repo, "worktree", "list"), "\n")) != 1 {
+		t.Error("the user's own folder changed")
+	}
+
+	// A folder with an address that Snow does not know can be chosen.
+	cfg := a.config()
+	cfg.Settings.Repos[0].Remote = "git@work:acme/payments-api.git"
+	a.configure(cfg)
+	if _, err := a.startReview(bbID, ReviewOptions{}.checked(), "/not/added", false); err == nil {
+		t.Error("reviewed in a folder that is not in Snow")
+	}
+	if r := review(t, a, bbID); r.Read != "" || r.Folder != "" {
+		t.Errorf("%+v", r)
+	}
+	cfg.Settings.ReviewFolders = map[string]string{"bitbucket:acme/payments-api": repo}
+	a.configure(cfg)
+	if r := review(t, a, bbID); r.Read != "branch" || r.Folder != repo {
+		t.Errorf("%+v", r)
+	}
+	// But the folder of another repository is refused, not read by mistake.
+	f.routes["/bitbucket/repositories/acme/payments-api/pullrequests/318"] = `{"id":318,"source":{"commit":{"hash":"0123456789ab"}}}`
+	if r := review(t, a, bbID); r.Status != "failed" || !strings.Contains(r.Error, "Check that this is the folder of acme/payments-api") {
+		t.Errorf("%+v", r)
 	}
 }
 

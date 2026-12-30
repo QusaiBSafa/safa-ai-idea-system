@@ -3,10 +3,10 @@ import type { Boot, Settings, State, Usage, Work, Worktree } from "./api";
 import { attach, closeTerminal, openTerminal, useSessions, type Session } from "./terminals";
 
 export type Screen = { name: "catchup" } | { name: "tickets" } | { name: "ticket"; key: string } | { name: "reviews" } | { name: "auto" } | { name: "tasks"; id?: string } | { name: "settings"; part?: SettingsPart } | { name: "connect" };
-export type SettingsPart = "show" | "ai" | "tools" | "repos" | "checks";
+export type SettingsPart = "show" | "ai" | "workflow" | "tools" | "repos" | "checks";
 
 /** The parts of a screen that can be collapsed to make the terminal larger. */
-export type Panel = "left" | "right" | "tokens";
+export type Panel = "left" | "right" | "tokens" | "summary";
 
 export type Snow = Omit<Boot, "problem" | "state" | "work"> & {
   state: State;
@@ -57,6 +57,7 @@ const paths = {
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
   terminal: "M4 5h16v14H4zM7 9l3 3-3 3M12 15h5",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+  folder: "M3 6h6l2 3h10v10H3z",
   up: "M5 15l7-7 7 7",
   leftShut: "M4 5h16v14H4zM9 5v14M16 9l-3 3 3 3",
   leftOpen: "M4 5h16v14H4zM9 5v14M13 9l3 3-3 3",
@@ -139,10 +140,12 @@ export function Dialog({ title, onClose, children, kind = "" }: { title: string;
   );
 }
 
-const panelNames: Record<Panel, string> = { left: "ticket details", right: "workflow", tokens: "token usage" };
+/** The summary has a button with words instead. */
+type ButtonPanel = Exclude<Panel, "summary">;
+const panelNames: Record<ButtonPanel, string> = { left: "ticket details", right: "workflow", tokens: "token usage" };
 
 /** Collapses or expands one part of the screen. */
-export function PanelButton({ panel }: { panel: Panel }) {
+export function PanelButton({ panel }: { panel: ButtonPanel }) {
   const { shut, toggle } = useSnow();
   const label = `${shut[panel] ? "Expand" : "Collapse"} ${panelNames[panel]}`;
   return (
@@ -195,7 +198,7 @@ export function Terminals({ path, place = path, empty, onShow }: { path: string;
         )}
       </div>
       <div className="term-box" ref={box}>
-        {!current && <p>{empty ?? (path ? "Open a terminal to work here, or run a workflow step." : "Add a repository in Settings to open a terminal here.")}</p>}
+        {!current && <p>{empty ?? (path ? "Open a terminal to work here, or run the suggested workflow." : "Add a repository in Settings to open a terminal here.")}</p>}
       </div>
     </div>
   );
